@@ -1,131 +1,174 @@
 import os
+from datetime import datetime
+
 
 class Config:
     """
-    Configuration class for the entire project.
+    Configuration class for Kronos fine-tuning.
+    Contains all hyperparameters and paths for data processing, training, and evaluation.
     """
 
+    # ==================== Data and Feature Parameters ====================
+    # Qlib data configuration (for Qlib-based data)
+    qlib_data_path = "/path/to/qlib/data"  # Update this path if using Qlib data
+    instrument = "csi300"
+    
+    # CSV data configuration (for CSV-based data)
+    csv_data_path = "../data/processed_datasets/ETH-USDT_1m_1095days.csv"
+    
+    # Time range for the entire dataset
+    dataset_begin_time = "2022-01-01"
+    dataset_end_time = "2025-01-01"
+    
+    # Window parameters
+    lookback_window = 512  # Context length for the model
+    predict_window = 120   # Prediction horizon
+    
+    # Feature configuration
+    feature_list = ['open', 'close', 'high', 'low', 'vol', 'amt']
+    time_feature_list = ['minute', 'hour', 'weekday', 'day', 'month']
+    
+    # Data normalization
+    clip = 5.0  # Clipping value for normalized features
+
+    # ==================== Dataset Splitting and Paths ====================
+    # Time ranges for train/val/test splits
+    train_time_range = ("2022-01-01", "2023-06-30")
+    val_time_range = ("2023-07-01", "2023-12-31")
+    test_time_range = ("2024-01-01", "2024-12-31")
+    
+    # Dataset storage path
+    dataset_path = "../data/processed_finetune_datasets"
+
+    # ==================== Training Hyperparameters ====================
+    # Training epochs
+    epochs = 100  # Full training epochs
+    tokenizer_epochs = 100  # Full training epochs
+    predictor_epochs = 100  # Full training epochs
+    
+    # Batch sizes
+    batch_size = 16  # Increased for better training
+    tokenizer_batch_size = 16
+    predictor_batch_size = 16
+    
+    # Learning rates
+    tokenizer_learning_rate = 1e-4
+    predictor_learning_rate = 5e-5
+    adam_weight_decay = 1e-2
+    adam_beta1 = 0.9
+    adam_beta2 = 0.999
+    
+    # Gradient accumulation
+    accumulation_steps = 4  # Increased for better gradient estimation
+    tokenizer_accumulation_steps = 4
+    predictor_accumulation_steps = 4
+    
+    # Training iterations per epoch
+    n_train_iter = 500  # Increased for full training
+    n_val_iter = 100  # Increased for better validation
+    
+    # Logging
+    log_interval = 10
+    
+    # Random seed
+    seed = 42
+    
+    # Save folder names
+    tokenizer_save_folder_name = "tokenizer"
+    predictor_save_folder_name = "predictor"
+    
+    # Comet configuration
+    comet_config = {
+        'api_key': 'your_api_key',
+        'project_name': 'kronos-finetune',
+        'workspace': 'your_workspace'
+    }
+    comet_tag = 'finetune'
+    comet_name = 'kronos-finetune-test'
+    
+    # Number of workers for data loading
+    num_workers = 2
+
+    # ==================== Experiment Logging and Saving ====================
+    # Comet ML configuration
+    use_comet = False  # Set to True if you want to use Comet ML logging
+    comet_api_key = "your_comet_api_key"
+    comet_project_name = "kronos-finetune"
+    comet_workspace = "your_workspace"
+    
+    # Save paths
+    save_path = "checkpoints/finetune"
+    
+    # ==================== Model and Checkpoint Paths ====================
+    # Pre-trained model paths (update these to actual available models)
+    pretrained_tokenizer_path = "NeoQuasar/Kronos-Tokenizer-base"
+    pretrained_predictor_path = "NeoQuasar/Kronos-small"
+    
+    # Fine-tuned model save paths
+    finetuned_tokenizer_path = f"{save_path}/tokenizer/checkpoints/best_model"
+    finetuned_predictor_path = f"{save_path}/predictor"
+    
+    # ==================== Backtesting Parameters ====================
+    backtest_time_range = ("2024-01-01", "2024-12-31")
+    backtest_benchmark = "SH000300"
+    backtest_n_symbol_hold = 50
+    backtest_n_symbol_drop = 5
+    backtest_hold_thresh = 0.05
+
     def __init__(self):
-        # =================================================================
-        # Data & Feature Parameters
-        # =================================================================
-        # TODO: Update this path to your Qlib data directory.
-        self.qlib_data_path = "~/.qlib/qlib_data/cn_data"
-        self.instrument = 'csi300'
-
-        # Overall time range for data loading from Qlib.
-        self.dataset_begin_time = "2011-01-01"
-        self.dataset_end_time = '2025-06-05'
-
-        # Sliding window parameters for creating samples.
-        self.lookback_window = 90  # Number of past time steps for input.
-        self.predict_window = 10  # Number of future time steps for prediction.
-        self.max_context = 512  # Maximum context length for the model.
-
-        # Features to be used from the raw data.
-        self.feature_list = ['open', 'high', 'low', 'close', 'vol', 'amt']
-        # Time-based features to be generated.
-        self.time_feature_list = ['minute', 'hour', 'weekday', 'day', 'month']
-
-        # =================================================================
-        # Dataset Splitting & Paths
-        # =================================================================
-        # Note: The validation/test set starts earlier than the training/validation set ends
-        # to account for the `lookback_window`.
-        self.train_time_range = ["2011-01-01", "2022-12-31"]
-        self.val_time_range = ["2022-09-01", "2024-06-30"]
-        self.test_time_range = ["2024-04-01", "2025-06-05"]
-        self.backtest_time_range = ["2024-07-01", "2025-06-05"]
-
-        # TODO: Directory to save the processed, pickled datasets.
-        self.dataset_path = "./data/processed_datasets"
-
-        # =================================================================
-        # Training Hyperparameters
-        # =================================================================
-        self.clip = 5.0  # Clipping value for normalized data to prevent outliers.
-
-        self.epochs = 30
-        self.log_interval = 100  # Log training status every N batches.
-        self.batch_size = 50  # Batch size per GPU.
-
-        # Number of samples to draw for one "epoch" of training/validation.
-        # This is useful for large datasets where a true epoch is too long.
-        self.n_train_iter = 2000 * self.batch_size
-        self.n_val_iter = 400 * self.batch_size
-
-        # Learning rates for different model components.
-        self.tokenizer_learning_rate = 2e-4
-        self.predictor_learning_rate = 4e-5
-
-        # Gradient accumulation to simulate a larger batch size.
-        self.accumulation_steps = 1
-
-        # AdamW optimizer parameters.
-        self.adam_beta1 = 0.9
-        self.adam_beta2 = 0.95
-        self.adam_weight_decay = 0.1
-
-        # Miscellaneous
-        self.seed = 100  # Global random seed for reproducibility.
-
-        # =================================================================
-        # Experiment Logging & Saving
-        # =================================================================
-        self.use_comet = True # Set to False if you don't want to use Comet ML
-        self.comet_config = {
-            # It is highly recommended to load secrets from environment variables
-            # for security purposes. Example: os.getenv("COMET_API_KEY")
-            "api_key": "YOUR_COMET_API_KEY",
-            "project_name": "Kronos-Finetune-Demo",
-            "workspace": "your_comet_workspace" # TODO: Change to your Comet ML workspace name
+        """Initialize configuration and create necessary directories."""
+        # Convert class attributes to instance attributes
+        for attr_name in dir(self.__class__):
+            if not attr_name.startswith('_') and not callable(getattr(self.__class__, attr_name)):
+                setattr(self, attr_name, getattr(self.__class__, attr_name))
+        
+        # Create directories if they don't exist
+        os.makedirs(self.dataset_path, exist_ok=True)
+        os.makedirs(self.save_path, exist_ok=True)
+        os.makedirs(self.finetuned_tokenizer_path, exist_ok=True)
+        os.makedirs(self.finetuned_predictor_path, exist_ok=True)
+        
+        # Validate CSV data path
+        if not os.path.exists(self.csv_data_path):
+            print(f"Warning: CSV data file not found at {self.csv_data_path}")
+            print("Please ensure the data file exists before running preprocessing.")
+    
+    def get_tokenizer_config(self):
+        """Get configuration specific to tokenizer training."""
+        return {
+            'epochs': self.tokenizer_epochs,
+            'batch_size': self.tokenizer_batch_size,
+            'learning_rate': self.tokenizer_lr,
+            'accumulation_steps': self.tokenizer_accumulation_steps,
+            'save_path': self.finetuned_tokenizer_path,
+            'pretrained_path': self.pretrained_tokenizer_path,
         }
-        self.comet_tag = 'finetune_demo'
-        self.comet_name = 'finetune_demo'
-
-        # Base directory for saving model checkpoints and results.
-        # Using a general 'outputs' directory is a common practice.
-        self.save_path = "./outputs/models"
-        self.tokenizer_save_folder_name = 'finetune_tokenizer_demo'
-        self.predictor_save_folder_name = 'finetune_predictor_demo'
-        self.backtest_save_folder_name = 'finetune_backtest_demo'
-
-        # Path for backtesting results.
-        self.backtest_result_path = "./outputs/backtest_results"
-
-        # =================================================================
-        # Model & Checkpoint Paths
-        # =================================================================
-        # TODO: Update these paths to your pretrained model locations.
-        # These can be local paths or Hugging Face Hub model identifiers.
-        self.pretrained_tokenizer_path = "path/to/your/Kronos-Tokenizer-base"
-        self.pretrained_predictor_path = "path/to/your/Kronos-small"
-
-        # Paths to the fine-tuned models, derived from the save_path.
-        # These will be generated automatically during training.
-        self.finetuned_tokenizer_path = f"{self.save_path}/{self.tokenizer_save_folder_name}/checkpoints/best_model"
-        self.finetuned_predictor_path = f"{self.save_path}/{self.predictor_save_folder_name}/checkpoints/best_model"
-
-        # =================================================================
-        # Backtesting Parameters
-        # =================================================================
-        self.backtest_n_symbol_hold = 50  # Number of symbols to hold in the portfolio.
-        self.backtest_n_symbol_drop = 5  # Number of symbols to drop from the pool.
-        self.backtest_hold_thresh = 5  # Minimum holding period for a stock.
-        self.inference_T = 0.6
-        self.inference_top_p = 0.9
-        self.inference_top_k = 0
-        self.inference_sample_count = 5
-        self.backtest_batch_size = 1000
-        self.backtest_benchmark = self._set_benchmark(self.instrument)
-
-    def _set_benchmark(self, instrument):
-        dt_benchmark = {
-            'csi800': "SH000906",
-            'csi1000': "SH000852",
-            'csi300': "SH000300",
+    
+    def get_predictor_config(self):
+        """Get configuration specific to predictor training."""
+        return {
+            'epochs': self.predictor_epochs,
+            'batch_size': self.predictor_batch_size,
+            'learning_rate': self.predictor_lr,
+            'accumulation_steps': self.predictor_accumulation_steps,
+            'save_path': self.finetuned_predictor_path,
+            'pretrained_path': self.pretrained_predictor_path,
         }
-        if instrument in dt_benchmark:
-            return dt_benchmark[instrument]
-        else:
-            raise ValueError(f"Benchmark not defined for instrument: {instrument}")
+    
+    def print_config(self):
+        """Print current configuration for debugging."""
+        print("=" * 50)
+        print("Kronos Fine-tuning Configuration")
+        print("=" * 50)
+        print(f"CSV Data Path: {self.csv_data_path}")
+        print(f"Dataset Path: {self.dataset_path}")
+        print(f"Save Path: {self.save_path}")
+        print(f"Lookback Window: {self.lookback_window}")
+        print(f"Predict Window: {self.predict_window}")
+        print(f"Train Time Range: {self.train_time_range}")
+        print(f"Val Time Range: {self.val_time_range}")
+        print(f"Test Time Range: {self.test_time_range}")
+        print(f"Tokenizer Epochs: {self.tokenizer_epochs}")
+        print(f"Predictor Epochs: {self.predictor_epochs}")
+        print(f"Random Seed: {self.seed}")
+        print("=" * 50)

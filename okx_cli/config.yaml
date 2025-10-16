@@ -1,0 +1,174 @@
+# OKX CLI 配置文件示例
+# 复制此文件为 config.yaml 并填入您的配置
+
+# OKX API 配置
+okx:
+  # API 凭据 (从环境变量读取)
+  api_key: "${OKX_API_KEY}"           # 您的 API Key
+  secret_key: "${OKX_SECRET_KEY}"     # 您的 Secret Key  
+  passphrase: "${OKX_PASSPHRASE}"     # 您的 Passphrase
+  
+  # API 设置
+  sandbox: false        # 是否使用沙盒环境
+  base_url: "https://www.okx.com"
+  timeout: 3           # 请求超时时间 (秒)
+  
+  # 速率限制
+  rate_limit:
+    requests_per_second: 10
+    burst_limit: 20
+
+# 网络代理配置
+proxy:
+  enabled: "${PROXY_ENABLED:true}"
+  http: "${PROXY_URL:http://127.0.0.1:20171}"
+  https: "${PROXY_URL:http://127.0.0.1:20171}"
+
+# 数据下载配置
+download:
+  # API 配置
+  api:
+    base_url: "https://www.okx.com"
+    endpoint: "/api/v5/market/history-candles"
+    timeout: 3
+  
+  # 并发控制
+  concurrency:
+    max_concurrent_requests: 20    # 最大并发请求数
+    rate_limit_period: 3          # 速率限制周期 (秒)
+    batch_size: 300               # 每批次数据量
+  
+  # 重试配置
+  retry:
+    max_attempts: 3
+    delay: 1.0
+    backoff_factor: 2.0
+  
+  # 存储配置
+  storage:
+    data_dir: "./data/processed_datasets"
+    buffer_size: 1000             # 写入缓冲区大小
+    checkpoint_dir: "./data/checkpoints"
+  
+  # 默认参数
+  defaults:
+    symbol: "ETH-USDT"
+    timeframe: "1m"
+    days: 1095                    # 默认下载 3 年数据
+    max_records: null             # 最大记录数限制，null 表示无限制
+    
+  # 测试模式配置
+  test_mode:
+    enabled: false                # 是否启用测试模式
+    max_records: 3000             # 测试模式下的最大记录数
+    
+  # 进度显示
+  progress:
+    show_progress_bar: true
+    update_interval: 0.1            # 进度更新间隔 (秒)
+
+# 数据配置
+data:
+  # 默认设置
+  default_timeframe: "1m"
+  default_limit: 300
+  
+  # 目录设置
+  data_dir: "./data"
+  cache_dir: "./cache"
+  
+  # 支持的时间周期
+  supported_timeframes:
+    - "1m"
+    - "3m" 
+    - "5m"
+    - "15m"
+    - "30m"
+    - "1H"
+    - "2H"
+    - "4H"
+    - "6H"
+    - "8H"
+    - "12H"
+    - "1D"
+    - "3D"
+    - "1W"
+    - "1M"
+  
+  # 数据格式
+  format:
+    timestamp_column: "timestamp"
+    ohlcv_columns: ["open", "high", "low", "close", "volume"]
+    float_precision: "float32"
+
+# 模型配置
+model:
+  # Kronos 模型路径
+  kronos_model_path: "./model"
+  
+  # 预训练模型路径
+  pretrained_tokenizer: "./model/tokenizer"
+  pretrained_predictor: "./model/predictor"
+  
+  # 微调参数
+  finetune:
+    # 基础参数
+    batch_size: 32
+    learning_rate: 0.0001
+    epochs: 100
+    validation_split: 0.2
+    early_stopping_patience: 3
+    
+    # 数据参数
+    lookback_window: 100
+    predict_window: 1
+    clip: 5.0
+    seed: 100
+    train_ratio: 0.7
+    val_ratio: 0.15
+    test_ratio: 0.15
+    
+    # Tokenizer 微调参数
+    tokenizer:
+      epochs: 10
+      learning_rate: 0.0001
+      save_path: "./output/tokenizer"
+      
+    # Base model 微调参数
+    basemodel:
+      epochs: 20
+      learning_rate: 0.00001
+      save_path: "./output/basemodel"
+    
+    # 训练设置
+    use_cuda: true
+    device_id: 0
+    skip_existing: false
+    save_checkpoints: true
+    checkpoint_interval: 5
+    
+    # 实验设置
+    exp_name: "kronos_finetune"
+    base_save_path: "./output"
+  
+  # 预测参数
+  prediction:
+    sequence_length: 100
+    prediction_horizon: 24
+    confidence_threshold: 0.7
+
+# 日志配置
+logging:
+  level: "INFO"         # DEBUG, INFO, WARNING, ERROR
+  format: "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+  file: "./logs/okx_cli.log"
+  max_file_size: "10MB"
+  backup_count: 5
+
+# CLI 设置
+cli:
+  default_trading_pair: "ETH-USDT"
+  progress_bar: true
+  auto_retry: true
+  max_retries: 3
+  retry_delay: 1.0

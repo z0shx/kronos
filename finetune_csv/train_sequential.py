@@ -10,9 +10,9 @@ import torch.distributed as dist
 sys.path.append('../')
 from model import Kronos, KronosTokenizer, KronosPredictor
 
-from config_loader import CustomFinetuneConfig
-from finetune_tokenizer import train_tokenizer, set_seed, setup_logging as setup_tokenizer_logging
-from finetune_base_model import train_model, create_dataloaders, setup_logging as setup_basemodel_logging
+from .config_loader import CustomFinetuneConfig
+from .finetune_tokenizer import train_tokenizer, set_seed, setup_logging as setup_tokenizer_logging
+from .finetune_base_model import train_model, create_dataloaders, setup_logging as setup_basemodel_logging
 
 
 class SequentialTrainer:

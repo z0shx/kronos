@@ -17,8 +17,8 @@ from torch.nn.parallel import DistributedDataParallel as DDP
 
 sys.path.append("../")
 from model import KronosTokenizer
-from finetune_base_model import CustomKlineDataset
-from config_loader import CustomFinetuneConfig
+from .finetune_base_model import CustomKlineDataset
+from .config_loader import CustomFinetuneConfig
 
 
 def set_seed(seed: int, rank: int = 0):

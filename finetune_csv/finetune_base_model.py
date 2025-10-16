@@ -19,7 +19,7 @@ from torch.nn.parallel import DistributedDataParallel as DDP
 
 sys.path.append('../')
 from model import Kronos, KronosTokenizer, KronosPredictor
-from config_loader import CustomFinetuneConfig
+from .config_loader import CustomFinetuneConfig
 
 
 class CustomKlineDataset(Dataset):

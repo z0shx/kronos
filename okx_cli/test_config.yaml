@@ -1,0 +1,13 @@
+# 测试配置文件
+okx:
+  api_key: "test_api_key"
+  secret_key: "test_secret_key"
+  passphrase: "test_passphrase"
+  sandbox: true
+
+data:
+  data_dir: "./test_data"
+  default_timeframe: "1H"
+
+logging:
+  level: "DEBUG"

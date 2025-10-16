@@ -9,6 +9,7 @@ from config import Config
 class QlibDataset(Dataset):
     """
     A PyTorch Dataset for handling Qlib financial time series data.
+    Also supports CSV data preprocessed by CSVDataPreprocessor.
 
     This dataset pre-computes all possible start indices for sliding windows
     and then randomly samples from them during training/validation.
@@ -38,8 +39,13 @@ class QlibDataset(Dataset):
             self.data_path = f"{self.config.dataset_path}/val_data.pkl"
             self.n_samples = self.config.n_val_iter
 
-        with open(self.data_path, 'rb') as f:
-            self.data = pickle.load(f)
+        # Load the preprocessed data
+        try:
+            with open(self.data_path, 'rb') as f:
+                self.data = pickle.load(f)
+        except FileNotFoundError:
+            raise FileNotFoundError(f"Dataset file not found: {self.data_path}. "
+                                  "Please run data preprocessing first.")
 
         self.window = self.config.lookback_window + self.config.predict_window + 1
 
@@ -56,18 +62,51 @@ class QlibDataset(Dataset):
             num_samples = series_len - self.window + 1
 
             if num_samples > 0:
-                # Generate time features and store them directly in the dataframe.
-                df['minute'] = df['datetime'].dt.minute
-                df['hour'] = df['datetime'].dt.hour
-                df['weekday'] = df['datetime'].dt.weekday
-                df['day'] = df['datetime'].dt.day
-                df['month'] = df['datetime'].dt.month
+                # Handle different datetime column names (for compatibility with both Qlib and CSV data)
+                datetime_col = None
+                if 'datetime' in df.columns:
+                    datetime_col = 'datetime'
+                elif 'timestamps' in df.columns:
+                    datetime_col = 'timestamps'
+                elif df.index.name in ['datetime', 'timestamps']:
+                    # If datetime is in index, reset_index should have moved it to a column
+                    datetime_col = df.index.name if df.index.name else 'index'
+                
+                if datetime_col and datetime_col in df.columns:
+                    # Generate time features and store them directly in the dataframe.
+                    df['minute'] = df[datetime_col].dt.minute
+                    df['hour'] = df[datetime_col].dt.hour
+                    df['weekday'] = df[datetime_col].dt.weekday
+                    df['day'] = df[datetime_col].dt.day
+                    df['month'] = df[datetime_col].dt.month
+                else:
+                    # If no datetime column found, create dummy time features
+                    print(f"Warning: No datetime column found for symbol {symbol}. Using dummy time features.")
+                    df['minute'] = 0
+                    df['hour'] = 0
+                    df['weekday'] = 0
+                    df['day'] = 1
+                    df['month'] = 1
+                
+                # Verify that all required features are present
+                missing_features = [f for f in self.feature_list if f not in df.columns]
+                missing_time_features = [f for f in self.time_feature_list if f not in df.columns]
+                
+                if missing_features:
+                    raise ValueError(f"Missing required features for symbol {symbol}: {missing_features}")
+                if missing_time_features:
+                    raise ValueError(f"Missing required time features for symbol {symbol}: {missing_time_features}")
+                
                 # Keep only necessary columns to save memory.
                 self.data[symbol] = df[self.feature_list + self.time_feature_list]
 
                 # Add all valid starting indices for this symbol to the global list.
                 for i in range(num_samples):
                     self.indices.append((symbol, i))
+
+        if not self.indices:
+            raise ValueError(f"No valid samples found in {data_type} dataset. "
+                           "Please check your data and configuration.")
 
         # The effective dataset size is the minimum of the configured iterations
         # and the total number of available samples.
@@ -133,13 +172,16 @@ class QlibDataset(Dataset):
 if __name__ == '__main__':
     # Example usage and verification.
     print("Creating training dataset instance...")
-    train_dataset = QlibDataset(data_type='train')
+    try:
+        train_dataset = QlibDataset(data_type='train')
+        print(f"Dataset length: {len(train_dataset)}")
 
-    print(f"Dataset length: {len(train_dataset)}")
-
-    if len(train_dataset) > 0:
-        try_x, try_x_stamp = train_dataset[100]  # Index 100 is ignored.
-        print(f"Sample feature shape: {try_x.shape}")
-        print(f"Sample time feature shape: {try_x_stamp.shape}")
-    else:
-        print("Dataset is empty.")
+        if len(train_dataset) > 0:
+            try_x, try_x_stamp = train_dataset[100]  # Index 100 is ignored.
+            print(f"Sample feature shape: {try_x.shape}")
+            print(f"Sample time feature shape: {try_x_stamp.shape}")
+        else:
+            print("Dataset is empty.")
+    except Exception as e:
+        print(f"Error creating dataset: {e}")
+        print("Please ensure data preprocessing has been completed.")
