@@ -81,7 +81,7 @@ class StreamingDataWriter:
     
     def _write_header(self):
         """写入 CSV 文件头"""
-        header = "timestamps,open,high,low,close,volume,amount\n"
+        header = "date,symbol,timestamps,open,high,low,close,volume,amount\n"
         with open(self.file_path, 'w') as f:
             f.write(header)
         self.header_written = True
@@ -103,7 +103,12 @@ class StreamingDataWriter:
         # 转换为 DataFrame 并排序
         df = pd.DataFrame(self.buffer)
         df['timestamps'] = pd.to_datetime(df['timestamps'])
+        df['date'] = pd.to_datetime(df['date'])
         df = df.sort_values('timestamps')
+        
+        # 确保列顺序正确：date, symbol, timestamps, open, high, low, close, volume, amount
+        column_order = ['date', 'symbol', 'timestamps', 'open', 'high', 'low', 'close', 'volume', 'amount']
+        df = df[column_order]
         
         # 追加写入文件
         df.to_csv(self.file_path, mode='a', header=False, index=False)
@@ -316,7 +321,7 @@ class OKXAsyncDownloader:
                             data = await response.json()
                             
                             if data.get("code") == "0" and data.get("data"):
-                                return self._convert_okx_data(data["data"])
+                                return self._convert_okx_data(data["data"], symbol)
                             else:
                                 self.logger.warning(f"API 返回错误: {data}")
                                 return None
@@ -337,7 +342,7 @@ class OKXAsyncDownloader:
         
         return None
     
-    def _convert_okx_data(self, raw_data: List[List]) -> List[Dict]:
+    def _convert_okx_data(self, raw_data: List[List], symbol: str) -> List[Dict]:
         """转换 OKX 原始数据为标准格式"""
         converted_data = []
         
@@ -354,8 +359,13 @@ class OKXAsyncDownloader:
                 # 计算 amount (参考 Kronos 要求)
                 amount = (open_price + high_price + low_price + close_price) / 4 * volume
                 
+                # 转换时间戳为日期时间
+                dt = pd.to_datetime(timestamp, unit='ms')
+                
                 converted_data.append({
-                    "timestamps": pd.to_datetime(timestamp, unit='ms'),
+                    "date": dt,  # Qlib 需要的 date 列
+                    "symbol": symbol,  # Qlib 需要的 symbol 列
+                    "timestamps": dt,  # 保留原始时间戳列
                     "open": open_price,
                     "high": high_price,
                     "low": low_price,

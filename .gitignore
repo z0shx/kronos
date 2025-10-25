@@ -75,3 +75,4 @@ temp/
 tmp/
 data/*
 finetune/checkpoints/*
+test_*

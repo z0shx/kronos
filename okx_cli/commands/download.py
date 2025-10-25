@@ -86,12 +86,18 @@ def preprocess_for_kronos(df: pd.DataFrame, symbol: str) -> pd.DataFrame:
     # 验证数据质量
     validate_data_quality(df)
     
-    # 只保留 Kronos 需要的列
-    kronos_columns = ['open', 'high', 'low', 'close']
-    if 'vol' in df.columns:
-        kronos_columns.append('vol')
-    if 'amt' in df.columns:
-        kronos_columns.append('amt')
+    # 添加 symbol 列
+    df['symbol'] = symbol
+    
+    # 重命名 timestamps 为 date 以符合标准格式
+    df['date'] = df['timestamps']
+    
+    # 只保留 Kronos 需要的列，包括 date 和 symbol
+    kronos_columns = ['date', 'symbol', 'open', 'high', 'low', 'close']
+    if 'volume' in df.columns:
+        kronos_columns.append('volume')
+    if 'amount' in df.columns:
+        kronos_columns.append('amount')
     
     return df[kronos_columns]
 

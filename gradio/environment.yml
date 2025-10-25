@@ -1,0 +1,35 @@
+name: kronos_gradio
+channels:
+  - conda-forge
+  - pytorch
+  - nvidia
+dependencies:
+  - python=3.10
+  - pip
+  - uv
+  - pytorch>=2.0
+  - pytorch-cuda=11.8
+  - numpy
+  - pandas>=2.0
+  - pip:
+    - gradio>=4.0
+    - plotly>=5.0
+    - aiohttp>=3.8
+    - fastapi
+    - uvicorn
+    - sse-starlette
+    - websockets
+    - pydantic
+    - python-multipart
+    - jinja2
+    - transformers
+    - datasets
+    - accelerate
+    - scikit-learn
+    - matplotlib
+    - seaborn
+    - requests
+    - python-dotenv
+    - pyyaml
+    - tqdm
+    - asyncio
