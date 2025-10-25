@@ -76,3 +76,9 @@ tmp/
 data/*
 finetune/checkpoints/*
 test_*
+
+# Large data files
+*.pkl
+*.csv
+gradio/data/processed_datasets/
+finetune/data/processed_finetune_datasets/
