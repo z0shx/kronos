@@ -64,7 +64,11 @@ class StreamingDataWriter:
     """流式数据写入器"""
     
     def __init__(self, file_path: Path, buffer_size: int = 1000):
-        self.file_path = file_path
+        # 确保 file_path 是 Path 对象
+        if isinstance(file_path, str):
+            self.file_path = Path(file_path)
+        else:
+            self.file_path = file_path
         self.file_path.parent.mkdir(parents=True, exist_ok=True)
         self.buffer = []
         self.buffer_size = buffer_size
@@ -178,7 +182,11 @@ class CheckpointManager:
     """断点续传管理器"""
     
     def __init__(self, checkpoint_file: Path):
-        self.checkpoint_file = checkpoint_file
+        # 确保 checkpoint_file 是 Path 对象
+        if isinstance(checkpoint_file, str):
+            self.checkpoint_file = Path(checkpoint_file)
+        else:
+            self.checkpoint_file = checkpoint_file
         self.checkpoint_file.parent.mkdir(parents=True, exist_ok=True)
     
     def save_checkpoint(self, symbol: str, last_timestamp: datetime, total_records: int):
@@ -252,6 +260,11 @@ class OKXAsyncDownloader:
         self.max_attempts = retry_config.get("max_attempts", 3)
         self.retry_delay = retry_config.get("delay", 1.0)
         self.backoff_factor = retry_config.get("backoff_factor", 2.0)
+        
+        # 下载控制
+        self.is_cancelled = False
+        self.running_tasks = []
+        self.progress_callback = None
     
     async def __aenter__(self):
         """异步上下文管理器入口"""
@@ -294,8 +307,42 @@ class OKXAsyncDownloader:
         if self.session:
             await self.session.close()
     
+    def set_progress_callback(self, callback):
+        """设置进度回调函数"""
+        self.progress_callback = callback
+    
+    async def stop_download(self) -> bool:
+        """停止当前下载"""
+        try:
+            self.is_cancelled = True
+            self.logger.info("正在停止下载...")
+            
+            # 取消所有运行中的任务
+            for task in self.running_tasks:
+                if not task.done():
+                    task.cancel()
+            
+            # 等待所有任务完成取消
+            if self.running_tasks:
+                try:
+                    await asyncio.gather(*self.running_tasks, return_exceptions=True)
+                except Exception:
+                    pass
+            
+            self.running_tasks.clear()
+            self.logger.info("下载已停止")
+            return True
+            
+        except Exception as e:
+            self.logger.error(f"停止下载失败: {e}")
+            return False
+    
     async def _fetch_batch(self, symbol: str, after_timestamp: int, semaphore: asyncio.Semaphore) -> Optional[List[Dict]]:
         """获取单个批次的数据"""
+        # 检查是否已取消
+        if self.is_cancelled:
+            return None
+            
         async with semaphore:
             try:
                 # 添加超时控制
@@ -402,6 +449,10 @@ class OKXAsyncDownloader:
             data_dir = Path(self.config.get("storage", {}).get("data_dir", "./data/processed_datasets"))
             timeframe = self.config.get("timeframe", "1m")
             output_file = data_dir / f"{symbol}_{timeframe}_{days}days.csv"
+        else:
+            # 确保 output_file 是 Path 对象
+            if isinstance(output_file, str):
+                output_file = Path(output_file)
         
         self.logger.info(f"开始下载 {symbol} 最近 {days} 天的数据")
         
@@ -471,18 +522,27 @@ class OKXAsyncDownloader:
             
             # 创建任务对象以便可以取消
             running_tasks = [asyncio.create_task(task) for task in task_list]
+            self.running_tasks = running_tasks  # 保存到实例变量以便停止
             
             try:
                 # 使用 asyncio.wait 替代 as_completed，提供更好的控制
                 pending_tasks = set(running_tasks)
                 
-                while pending_tasks:
+                while pending_tasks and not self.is_cancelled:
                     # 设置任务超时，避免无限等待
                     done, pending_tasks = await asyncio.wait(
                         pending_tasks, 
                         timeout=30.0,  # 30秒超时
                         return_when=asyncio.FIRST_COMPLETED
                     )
+                    
+                    # 检查是否被取消
+                    if self.is_cancelled:
+                        self.logger.info("检测到取消信号，停止下载")
+                        for task in pending_tasks:
+                            task.cancel()
+                        pending_tasks.clear()
+                        break
                     
                     # 处理完成的任务
                     for completed_task in done:
@@ -494,6 +554,15 @@ class OKXAsyncDownloader:
                                 await data_writer.write_batch(result)
                                 total_records_downloaded += len(result)
                                 await progress_monitor.update_progress(len(result))
+                                
+                                # 调用进度回调
+                                if self.progress_callback:
+                                    progress_percent = completed_requests / len(running_tasks)
+                                    progress_msg = f"已完成 {completed_requests}/{len(running_tasks)} 批次，记录数: {total_records_downloaded:,}"
+                                    try:
+                                        self.progress_callback(progress_percent, progress_msg)
+                                    except Exception as e:
+                                        self.logger.warning(f"进度回调失败: {e}")
                                 
                                 # 检查是否达到最大记录数限制
                                 if max_records and total_records_downloaded >= max_records:

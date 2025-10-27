@@ -32,7 +32,13 @@ class KronosDataDownloader:
         Args:
             data_dir: 数据存储目录 (相对于 gradio/ 目录)
         """
-        self.data_dir = Path(data_dir)
+        # 确保 data_dir 是 Path 对象
+        if isinstance(data_dir, str):
+            self.data_dir = Path(data_dir)
+        else:
+            self.data_dir = data_dir
+        
+        # 确保目录存在
         self.data_dir.mkdir(parents=True, exist_ok=True)
         
         # 下载状态
@@ -132,6 +138,9 @@ class KronosDataDownloader:
             
             # 创建异步下载器并执行下载
             async with OKXAsyncDownloader(config.to_dict()) as downloader:
+                # 保存下载器实例以便停止
+                self._async_downloader = downloader
+                
                 # 设置进度回调
                 if hasattr(downloader, 'set_progress_callback'):
                     downloader.set_progress_callback(wrapped_progress_callback)
@@ -141,6 +150,10 @@ class KronosDataDownloader:
                     progress_callback(0.1, self.current_status)
                 
                 # 指定输出文件路径，使用 Gradio 期望的命名格式
+                # 确保 self.data_dir 是 Path 对象
+                if isinstance(self.data_dir, str):
+                    self.data_dir = Path(self.data_dir)
+                
                 output_file = self.data_dir / f"{symbol}_1m.csv"
                 
                 # 执行下载
@@ -148,7 +161,7 @@ class KronosDataDownloader:
                     symbol=symbol,
                     days=days,
                     max_records=None,  # 不限制记录数
-                    output_file=str(output_file)  # 指定输出文件路径
+                    output_file=output_file  # 指定输出文件路径，传递 Path 对象
                 )
             
             if not result['success']:
@@ -202,10 +215,12 @@ class KronosDataDownloader:
             logger.warning(f"Download completed: {self.download_stats}")
             
             self.is_downloading = False
+            self._async_downloader = None  # 清除下载器实例
             return True, f"✅ {symbol} 数据下载完成！共 {records_count} 条记录", self.download_stats
             
         except Exception as e:
             self.is_downloading = False
+            self._async_downloader = None  # 清除下载器实例
             error_msg = f"下载过程中发生错误: {str(e)}"
             logger.error(error_msg)
             return False, error_msg, {}
@@ -241,13 +256,26 @@ class KronosDataDownloader:
     def _save_to_csv(self, df: pd.DataFrame, symbol: str) -> Tuple[bool, str]:
         """
         保存数据到CSV文件
-        文件命名格式: {SYMBOL}_1m.csv
+        文件命名格式: {SYMBOL}_{timestamp_seconds}.csv
         """
         try:
-            file_path = self.data_dir / f"{symbol}_1m.csv"
+            # 确保 self.data_dir 是 Path 对象
+            if isinstance(self.data_dir, str):
+                self.data_dir = Path(self.data_dir)
             
-            # 确保目录存在
-            file_path.parent.mkdir(parents=True, exist_ok=True)
+            # 生成时间戳（秒）
+            timestamp_seconds = int(datetime.now().timestamp())
+            
+            # 创建原始数据目录
+            raw_data_dir = self.data_dir / "raw"
+            raw_data_dir.mkdir(parents=True, exist_ok=True)
+            
+            # 新的文件命名格式：ETH_USDT_时间戳秒.csv
+            file_path = raw_data_dir / f"{symbol.replace('-', '_')}_{timestamp_seconds}.csv"
+            
+            # 确保 file_path 是 Path 对象
+            if isinstance(file_path, str):
+                file_path = Path(file_path)
             
             # 保存为CSV
             df.to_csv(file_path, index=False)
@@ -269,6 +297,10 @@ class KronosDataDownloader:
         """
         try:
             files_info = []
+            
+            # 确保 self.data_dir 是 Path 对象
+            if isinstance(self.data_dir, str):
+                self.data_dir = Path(self.data_dir)
             
             if not self.data_dir.exists():
                 return files_info
@@ -355,6 +387,12 @@ class KronosDataDownloader:
             if self.is_downloading:
                 self.is_downloading = False
                 self.current_status = "下载已停止"
+                
+                # 如果有异步下载器实例，调用其停止方法
+                if hasattr(self, '_async_downloader') and self._async_downloader:
+                    await self._async_downloader.stop_download()
+                    logger.warning("Async downloader stopped")
+                
                 logger.warning("Download stopped by user")
                 return True
             else:
@@ -374,6 +412,10 @@ class KronosDataDownloader:
             (success, message)
         """
         try:
+            # 确保 self.data_dir 是 Path 对象
+            if isinstance(self.data_dir, str):
+                self.data_dir = Path(self.data_dir)
+            
             file_path = self.data_dir / f"{symbol}_1m.csv"
             
             if not file_path.exists():

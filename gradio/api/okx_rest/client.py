@@ -110,8 +110,7 @@ class OKXRestClient:
                 'OK-ACCESS-PASSPHRASE': self.passphrase,
             })
             
-            if self.is_sandbox:
-                headers['x-simulated-trading'] = '1'
+
         
         return headers
     

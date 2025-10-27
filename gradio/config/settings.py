@@ -56,12 +56,10 @@ class AppSettings(BaseSettings):
     
     # OKX API settings
     okx_api_base_url: str = "https://www.okx.com"
-    okx_api_flag: str = "1"  # 1 for demo trading, 0 for live trading
     okx_websocket_url: str = "wss://ws.okx.com:8443/ws/v5/public"
-    okx_websocket_private_url: str = "wss://ws.okx.com:8443/ws/v5/private"
     okx_proxy_url: str = "http://127.0.0.1:20171"  # Network proxy for OKX API
     
-    # Trading settings
+    # Data settings
     default_trading_pairs: list = Field(default_factory=lambda: ["BTC-USDT", "ETH-USDT", "SOL-USDT"])
     max_download_days: int = 1095  # 3 years
     default_download_days: int = 1095
@@ -75,10 +73,7 @@ class AppSettings(BaseSettings):
     chart_update_interval: int = 5  # seconds
     max_chart_points: int = 1000
     
-    # Risk management settings
-    max_position_size: float = 0.1  # 10% of account
-    default_stop_loss: float = 0.02  # 2%
-    default_take_profit: float = 0.05  # 5%
+
     
     @property
     def okx_api(self) -> 'OKXAPISettings':
@@ -100,7 +95,7 @@ class OKXAPISettings(BaseSettings):
     api_name: Optional[str] = None
     permissions: Optional[str] = None
     ip: Optional[str] = None
-    flag: str = "1"  # Demo trading by default
+    flag: str = "1"  # API flag setting
     sandbox: bool = False  # Whether to use sandbox environment
     
     # Proxy settings

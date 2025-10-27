@@ -1,6 +1,7 @@
 """
 Kronos Gradio Web Application
-基于 Kronos 时间序列预测模型的 OKX 交易对预测平台
+基于 Kronos 时间序列预测模型的时间序列预测平台
+专注于数据下载、模型微调、预测推理和图表可视化
 """
 import gradio as gr
 from pathlib import Path
@@ -16,7 +17,6 @@ from pages.data_download import create_data_download_page
 from pages.model_training import create_model_training_page
 from pages.prediction import create_prediction_page
 from pages.charts import create_charts_page
-from pages.trading import create_trading_page
 
 # Initialize logger
 logger = get_logger("app")
@@ -95,7 +95,8 @@ def create_app() -> gr.Blocks:
             gr.HTML(f"""
             <div class="main-header">
                 <h1>🚀 {app_settings.app_name}</h1>
-                <p>基于 Kronos 时间序列预测模型的 OKX 交易对预测平台</p>
+                <p>基于 Kronos 时间序列预测模型的智能预测平台</p>
+                <p>专注于时间序列数据分析与预测推理</p>
                 <p>版本: {app_settings.app_version}</p>
             </div>
             """)
@@ -122,17 +123,14 @@ def create_app() -> gr.Blocks:
             # 步骤3：图表可视化页面
             with gr.TabItem("📊 图表可视化 (步骤3)", id="charts"):
                 create_charts_page()
-            
-            # 模拟交易页面
-            with gr.TabItem("💰 模拟交易", id="trading"):
-                create_trading_page()
         
         # Footer
         with gr.Row():
             gr.HTML("""
             <div style="text-align: center; padding: 20px; color: #6b7280; border-top: 1px solid #e5e7eb; margin-top: 20px;">
-                <p>Kronos Gradio Web Application - 时间序列预测与交易平台</p>
+                <p>Kronos Gradio Web Application - 时间序列预测平台</p>
                 <p>基于 main.py 四步工作流程：数据下载 → 模型微调 → 预测推理 → 图表生成</p>
+                <p>专注于智能预测分析，不涉及任何交易功能</p>
             </div>
             """)
     
