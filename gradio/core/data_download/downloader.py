@@ -149,12 +149,20 @@ class KronosDataDownloader:
                 if progress_callback:
                     progress_callback(0.1, self.current_status)
                 
-                # 指定输出文件路径，使用 Gradio 期望的命名格式
+                # 指定输出文件路径，使用新的命名格式
                 # 确保 self.data_dir 是 Path 对象
                 if isinstance(self.data_dir, str):
                     self.data_dir = Path(self.data_dir)
                 
-                output_file = self.data_dir / f"{symbol}_1m.csv"
+                # 生成时间戳（秒）
+                timestamp_seconds = int(datetime.now().timestamp())
+                
+                # 创建原始数据目录
+                raw_data_dir = self.data_dir / "raw"
+                raw_data_dir.mkdir(parents=True, exist_ok=True)
+                
+                # 新的文件命名格式：{SYMBOL}_{timestamp_seconds}.csv
+                output_file = raw_data_dir / f"{symbol.replace('-', '_')}_{timestamp_seconds}.csv"
                 
                 # 执行下载
                 result = await downloader.download_historical_data(
@@ -291,6 +299,7 @@ class KronosDataDownloader:
     def get_existing_data_files(self) -> List[Dict[str, Any]]:
         """
         获取已存在的数据文件列表
+        新格式: {SYMBOL}_{timestamp_seconds}.csv (如: BTC_USDT_1234567890.csv)
         
         Returns:
             文件信息列表
@@ -302,18 +311,46 @@ class KronosDataDownloader:
             if isinstance(self.data_dir, str):
                 self.data_dir = Path(self.data_dir)
             
-            if not self.data_dir.exists():
+            # 检查 raw 数据目录
+            raw_data_dir = self.data_dir / "raw"
+            if not raw_data_dir.exists():
                 return files_info
             
-            for file_path in self.data_dir.glob("*_1m.csv"):
+            # 搜索新格式的文件: *_*.csv (排除旧格式 *_1m.csv)
+            for file_path in raw_data_dir.glob("*_*.csv"):
+                # 跳过旧格式的文件
+                if file_path.name.endswith('_1m.csv'):
+                    continue
+                    
                 try:
                     # 获取文件基本信息
                     stat = file_path.stat()
                     file_size_mb = round(stat.st_size / (1024 * 1024), 2)
                     modified_time = datetime.fromtimestamp(stat.st_mtime)
                     
-                    # 尝试读取数据获取更多信息
-                    symbol = file_path.stem.replace('_1m', '')
+                    # 从文件名解析交易对和时间戳
+                    # 格式: BTC_USDT_1234567890.csv
+                    file_stem = file_path.stem  # 去掉 .csv
+                    parts = file_stem.split('_')
+                    
+                    if len(parts) >= 3:
+                        # 最后一部分是时间戳，前面的部分组成交易对
+                        timestamp_part = parts[-1]
+                        symbol_parts = parts[:-1]
+                        symbol = '_'.join(symbol_parts)
+                        
+                        # 验证时间戳是否为数字
+                        try:
+                            timestamp_int = int(timestamp_part)
+                            # 转换为可读时间
+                            timestamp_readable = datetime.fromtimestamp(timestamp_int).strftime('%Y-%m-%d %H:%M:%S')
+                        except ValueError:
+                            # 如果不是有效时间戳，跳过此文件
+                            continue
+                    else:
+                        # 文件名格式不符合预期，跳过
+                        continue
+                    
                     record_count = 0
                     data_range = "未知"
                     
@@ -345,7 +382,8 @@ class KronosDataDownloader:
                         'file_size_mb': file_size_mb,
                         'record_count': record_count,
                         'data_range': data_range,
-                        'modified_time': modified_time.strftime('%Y-%m-%d %H:%M:%S')
+                        'modified_time': modified_time.strftime('%Y-%m-%d %H:%M:%S'),
+                        'download_time': timestamp_readable
                     })
                     
                 except Exception as e:
@@ -355,7 +393,7 @@ class KronosDataDownloader:
             # 按修改时间排序
             files_info.sort(key=lambda x: x['modified_time'], reverse=True)
             
-            logger.debug(f"Found {len(files_info)} data files")
+            logger.debug(f"Found {len(files_info)} data files in new format")
             return files_info
             
         except Exception as e:
@@ -404,9 +442,10 @@ class KronosDataDownloader:
     def delete_data_file(self, symbol: str) -> Tuple[bool, str]:
         """
         删除指定交易对的数据文件
+        新格式: {SYMBOL}_{timestamp_seconds}.csv
         
         Args:
-            symbol: 交易对符号
+            symbol: 交易对符号 (如: BTC-USDT 或 BTC_USDT)
             
         Returns:
             (success, message)
@@ -416,14 +455,38 @@ class KronosDataDownloader:
             if isinstance(self.data_dir, str):
                 self.data_dir = Path(self.data_dir)
             
-            file_path = self.data_dir / f"{symbol}_1m.csv"
+            # 检查 raw 数据目录
+            raw_data_dir = self.data_dir / "raw"
+            if not raw_data_dir.exists():
+                return False, f"数据目录不存在: {raw_data_dir}"
             
-            if not file_path.exists():
-                return False, f"文件不存在: {symbol}_1m.csv"
+            # 标准化交易对格式 (将 BTC-USDT 转换为 BTC_USDT)
+            normalized_symbol = symbol.replace('-', '_')
             
-            file_path.unlink()
-            logger.warning(f"Deleted data file: {file_path}")
-            return True, f"✅ 已删除 {symbol} 的数据文件"
+            # 查找匹配的文件 (格式: BTC_USDT_*.csv)
+            pattern = f"{normalized_symbol}_*.csv"
+            matching_files = list(raw_data_dir.glob(pattern))
+            
+            # 过滤掉旧格式的文件 (*_1m.csv)
+            matching_files = [f for f in matching_files if not f.name.endswith('_1m.csv')]
+            
+            if not matching_files:
+                return False, f"未找到交易对 {symbol} 的数据文件"
+            
+            deleted_files = []
+            for file_path in matching_files:
+                try:
+                    file_path.unlink()
+                    deleted_files.append(file_path.name)
+                    logger.warning(f"Deleted data file: {file_path}")
+                except Exception as e:
+                    logger.error(f"Failed to delete {file_path}: {e}")
+            
+            if deleted_files:
+                files_list = ', '.join(deleted_files)
+                return True, f"✅ 已删除 {symbol} 的 {len(deleted_files)} 个数据文件: {files_list}"
+            else:
+                return False, f"删除 {symbol} 的数据文件时发生错误"
             
         except Exception as e:
             error_msg = f"删除文件失败: {str(e)}"

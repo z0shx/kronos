@@ -25,9 +25,9 @@ class CSVToQlibConverter:
         初始化转换器
         
         Args:
-            output_dir: 输出目录，默认为 finetune/data/processed_finetune_datasets
+            output_dir: 输出目录，默认为 ../data/qlib_processed
         """
-        self.output_dir = output_dir or "/home/zshx/code/Kronos/finetune/data/processed_finetune_datasets"
+        self.output_dir = output_dir or "../data/qlib_processed"
         Path(self.output_dir).mkdir(parents=True, exist_ok=True)
         
         # 标准字段映射
@@ -227,8 +227,17 @@ class CSVToQlibConverter:
             if progress_callback:
                 progress_callback(0.8, "正在保存转换结果...")
             
-            # 保存为 pickle 格式
-            output_path = Path(self.output_dir) / "converted_data.pkl"
+            # 保存为 pickle 格式，使用时间戳命名
+            timestamp_seconds = int(datetime.now().timestamp())
+            
+            # 如果是单个交易对，使用交易对名称
+            if len(data_dict) == 1:
+                symbol = list(data_dict.keys())[0]
+                filename = f"{symbol.replace('-', '_')}_{timestamp_seconds}.pkl"
+            else:
+                filename = f"multi_symbols_{timestamp_seconds}.pkl"
+            
+            output_path = Path(self.output_dir) / filename
             with open(output_path, 'wb') as f:
                 pickle.dump(data_dict, f)
             

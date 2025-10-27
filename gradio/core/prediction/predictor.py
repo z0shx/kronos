@@ -298,8 +298,18 @@ async def predict_with_kronos_model(
         # 步骤 4: 加载历史数据
         progress.update(4, "加载历史数据...")
         
-        # 提取交易对符号
-        symbol = os.path.basename(data_file).replace('_1m.csv', '').replace('.csv', '')
+        # 提取交易对符号 (支持新格式 ETH_USDT_timestamp.csv)
+        filename = os.path.basename(data_file)
+        if '_' in filename and filename.endswith('.csv'):
+            # 新格式: ETH_USDT_timestamp.csv -> ETH-USDT
+            parts = filename.replace('.csv', '').split('_')
+            if len(parts) >= 3:  # ETH_USDT_timestamp
+                symbol = f"{parts[0]}-{parts[1]}"
+            else:
+                symbol = filename.replace('.csv', '')
+        else:
+            # 旧格式兼容
+            symbol = filename.replace('_1m.csv', '').replace('.csv', '')
         
         # 读取数据
         df = pd.read_csv(data_file)

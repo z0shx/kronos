@@ -110,8 +110,7 @@ class DataPreprocessor:
                 'qlib_data_path': qlib_data_path
             })
             
-            # 模拟下载过程（实际上 Qlib 会自动下载数据）
-            await asyncio.sleep(1)
+            # Qlib 会自动下载数据
             
             if progress_callback:
                 progress_callback(0.8, "验证数据完整性...")

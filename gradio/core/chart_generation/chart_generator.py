@@ -687,7 +687,7 @@ class KronosChartGenerator:
                 return []
             
             data_files = []
-            for file_path in app_settings.data_dir.glob("*_1m.csv"):
+            for file_path in app_settings.data_dir.glob("raw/*_*.csv"):
                 data_files.append(file_path.name)
             
             return sorted(data_files)

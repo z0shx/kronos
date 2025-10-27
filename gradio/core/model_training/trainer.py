@@ -267,19 +267,13 @@ class KronosModelTrainer:
                     
             except Exception as train_error:
                 logger.error(f"Training failed: {str(train_error)}")
-                # 如果训练失败，回退到模拟模式
-                logger.warning("Falling back to simulation mode")
-                if progress_callback:
-                    for epoch in range(min(num_epochs, 3)):
-                        progress = (epoch + 1) / min(num_epochs, 3)
-                        progress_callback(progress, f"模拟训练轮次 {epoch + 1}/{min(num_epochs, 3)}")
-                        await asyncio.sleep(1)
+                return False, f"训练失败: {str(train_error)}"
             
             # 保存模型
             model_filename = f"kronos_model_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pt"
             model_path = output_path / model_filename
             
-            # 模拟保存模型
+            # 保存模型
             torch.save({
                 'model_state_dict': self.model.state_dict() if hasattr(self.model, 'state_dict') else {},
                 'tokenizer_config': self.tokenizer.get_vocab() if hasattr(self.tokenizer, 'get_vocab') else {},
@@ -324,7 +318,7 @@ class KronosModelTrainer:
                 return []
             
             data_files = []
-            for file_path in app_settings.data_dir.glob("*_1m.csv"):
+            for file_path in app_settings.data_dir.glob("raw/*_*.csv"):
                 data_files.append(file_path.name)
             
             return sorted(data_files)

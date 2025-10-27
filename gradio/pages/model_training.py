@@ -172,10 +172,13 @@ def preview_csv_data(csv_file_path):
 def get_training_types() -> List[str]:
     """获取训练类型选项"""
     return [
-        "完整微调流程 (数据预处理 + Tokenizer + Predictor)",
-        "仅 Tokenizer 微调",
-        "仅 Predictor 微调",
-        "仅数据预处理"
+        "完整微调流程 (配置 + 数据准备 + 模型微调 + 回测)",
+        "步骤1: 配置",
+        "步骤2: 数据准备",
+        "步骤3: 模型微调",
+        "步骤4: 回测",
+        "步骤1+2: 配置 + 数据准备",
+        "步骤3+4: 模型微调 + 回测"
     ]
 
 
@@ -430,66 +433,97 @@ async def start_training(
         log_callback(f"🖥️ 训练设备: {device}")
         log_callback("=" * 50)
         
-        # 使用真实微调训练器
-        from core.model_training.real_finetune_trainer import RealFinetuneTrainer
+        # 使用新的 Kronos 微调管理器
+        from core.model_training.kronos_finetune_manager import KronosFinetuneManager
         
-        trainer = RealFinetuneTrainer()
+        trainer = KronosFinetuneManager()
         training_state['trainer'] = trainer
         
-        # 步骤1: CSV 到 Qlib 数据转换和预处理
-        if "数据预处理" in training_type or "完整微调流程" in training_type:
-            training_state['current_stage'] = "数据预处理中..."
-            log_callback("📥 步骤1: CSV 到 Qlib 数据转换和预处理")
-            
-            success, msg = await run_data_preprocessing(
-                csv_file, progress_callback, log_callback
-            )
-            
-            if not success:
-                training_state['active'] = False
-                return f"❌ 数据预处理失败: {msg}"
-            
-            log_callback("✅ 数据预处理完成")
+        # 获取交易对符号（从 CSV 文件名提取）
+        symbol = Path(csv_file).stem.split('_')[0] if '_' in Path(csv_file).stem else "UNKNOWN"
         
-        # 步骤2: Tokenizer 训练
-        if "Tokenizer" in training_type or "完整微调流程" in training_type:
-            training_state['current_stage'] = "Tokenizer 训练中..."
-            log_callback("🔤 步骤2: Tokenizer 微调训练")
+        # 根据训练类型执行相应步骤
+        if "完整微调流程" in training_type:
+            # 执行完整的四步骤流程
+            training_state['current_stage'] = "执行完整微调流程..."
+            log_callback("🚀 执行 Kronos 完整微调流程 (四个步骤)")
             
-            success, msg = await trainer.train_tokenizer(
-                epochs=epochs,
-                learning_rate=learning_rate,
-                batch_size=batch_size,
-                device=device,
+            success, msg, results = await trainer.run_complete_finetune_pipeline(
+                symbol=symbol,
+                csv_file_path=csv_file,
                 progress_callback=progress_callback,
                 log_callback=log_callback
             )
             
             if not success:
                 training_state['active'] = False
-                return f"❌ Tokenizer 训练失败: {msg}"
+                return f"❌ 完整微调流程失败: {msg}"
             
-            log_callback("✅ Tokenizer 训练完成")
-        
-        # 步骤3: Predictor 训练
-        if "Predictor" in training_type or "完整微调流程" in training_type:
-            training_state['current_stage'] = "Predictor 训练中..."
-            log_callback("🎯 步骤3: Predictor 微调训练")
+            log_callback("🎉 完整微调流程成功完成!")
             
-            success, msg = await trainer.train_predictor(
-                epochs=epochs,
-                learning_rate=learning_rate,
-                batch_size=batch_size,
-                device=device,
-                progress_callback=progress_callback,
-                log_callback=log_callback
-            )
+        else:
+            # 执行单独步骤
+            if "配置" in training_type:
+                training_state['current_stage'] = "配置中..."
+                log_callback("🔧 步骤1: 配置")
+                
+                success, msg, config_result = await trainer.step_1_configuration(
+                    symbol=symbol,
+                    csv_file_path=csv_file,
+                    progress_callback=progress_callback,
+                    log_callback=log_callback
+                )
+                
+                if not success:
+                    training_state['active'] = False
+                    return f"❌ 配置失败: {msg}"
+                
+                log_callback("✅ 配置完成")
             
-            if not success:
-                training_state['active'] = False
-                return f"❌ Predictor 训练失败: {msg}"
+            if "数据准备" in training_type:
+                training_state['current_stage'] = "数据准备中..."
+                log_callback("📊 步骤2: 数据准备")
+                
+                success, msg, data_result = await trainer.step_2_data_preparation(
+                    progress_callback=progress_callback,
+                    log_callback=log_callback
+                )
+                
+                if not success:
+                    training_state['active'] = False
+                    return f"❌ 数据准备失败: {msg}"
+                
+                log_callback("✅ 数据准备完成")
             
-            log_callback("✅ Predictor 训练完成")
+            if "模型微调" in training_type:
+                training_state['current_stage'] = "模型微调中..."
+                log_callback("🤖 步骤3: 模型微调")
+                
+                success, msg, training_result = await trainer.step_3_model_finetuning(
+                    progress_callback=progress_callback,
+                    log_callback=log_callback
+                )
+                
+                if not success:
+                    training_state['active'] = False
+                    return f"❌ 模型微调失败: {msg}"
+                
+                log_callback("✅ 模型微调完成")
+            
+            if "回测" in training_type:
+                training_state['current_stage'] = "回测中..."
+                log_callback("📈 步骤4: 回测")
+                
+                success, msg, backtest_result = await trainer.step_4_backtesting(
+                    progress_callback=progress_callback,
+                    log_callback=log_callback
+                )
+                
+                if not success:
+                    training_state['active'] = False
+                    return f"❌ 回测失败: {msg}"
+                
+                log_callback("✅ 回测完成")
         
         training_state['active'] = False
         training_state['current_stage'] = "训练完成"
@@ -534,8 +568,8 @@ def create_model_training_page():
     with gr.Column():
         gr.HTML("""
         <div class="page-container">
-            <h2>🤖 Kronos 真实微调训练</h2>
-            <p>基于官方 Kronos 微调流程，支持 CSV 数据转换为 Qlib 格式，然后进行 Tokenizer 和 Predictor 的真实微调训练。</p>
+            <h2>🤖 Kronos 微调训练</h2>
+            <p>按照 Kronos 标准微调流程，分为四个步骤：<strong>配置</strong> → <strong>数据准备</strong> → <strong>模型微调</strong> → <strong>回测</strong>。支持单步执行或完整流程。</p>
         </div>
         """)
         
@@ -547,7 +581,7 @@ def create_model_training_page():
                 # 训练类型选择
                 training_type = gr.Dropdown(
                     choices=get_training_types(),
-                    value="完整微调流程 (数据预处理 + Tokenizer + Predictor)",
+                    value=get_training_types()[0],
                     label="训练类型",
                     info="选择要执行的训练步骤"
                 )

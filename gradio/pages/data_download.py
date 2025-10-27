@@ -372,51 +372,12 @@ class DataDownloadInterface:
                 self.add_log('ERROR', error_msg)
                 logger.error(f"Failed to download {selected_symbol}: {e}")
             
-            # 第二阶段：处理微调数据（如果启用）
+            # 步骤0只负责下载原始数据，不进行微调数据处理
+            # 微调数据处理应在步骤1（数据准备）时进行
             if auto_process_finetune and success:
-                progress(0.75, "处理微调数据...")
-                self.add_log('PROGRESS', '开始处理微调数据...')
-                download_results.append("\n--- 开始处理微调数据 ---")
-                
-                try:
-                    # 获取CSV文件
-                    csv_files = [f for f in downloaded_files if f.endswith('.csv')]
-                    if not csv_files:
-                        # 如果没有具体文件路径，扫描数据目录
-                        csv_files = [str(f) for f in self.processor.get_available_csv_files()]
-                        csv_files = [f['file_path'] for f in csv_files if selected_symbol.replace('-', '_') in f['symbol']]
-                    
-                    if csv_files:
-                        self.add_log('INFO', f'找到 {len(csv_files)} 个CSV文件待处理')
-                        
-                        # 处理微调数据
-                        async def processing_progress_callback(progress_val, status):
-                            progress(0.75 + progress_val * 0.25, status)
-                            self.add_log('PROGRESS', status)
-                        
-                        process_success, process_msg, process_stats = await self.processor.process_csv_to_finetune_data(
-                            csv_files=csv_files,
-                            progress_callback=processing_progress_callback
-                        )
-                        
-                        if process_success:
-                            success_msg = f"✅ 微调数据处理完成: {process_msg}"
-                            download_results.append(success_msg)
-                            self.add_log('SUCCESS', success_msg)
-                        else:
-                            error_msg = f"❌ 微调数据处理失败: {process_msg}"
-                            download_results.append(error_msg)
-                            self.add_log('ERROR', error_msg)
-                    else:
-                        warning_msg = "⚠️ 没有找到可处理的CSV文件"
-                        download_results.append(warning_msg)
-                        self.add_log('WARNING', warning_msg)
-                        
-                except Exception as e:
-                    error_msg = f"❌ 微调数据处理异常: {str(e)}"
-                    download_results.append(error_msg)
-                    self.add_log('ERROR', error_msg)
-                    logger.error(f"Finetune processing error: {e}")
+                self.add_log('INFO', '⚠️ 注意：步骤0只负责下载原始数据')
+                self.add_log('INFO', '📋 微调数据处理请在步骤1（数据准备）中进行')
+                download_results.append("ℹ️ 原始数据下载完成，微调数据处理请在步骤1中进行")
             
             # 完成任务
             self.is_downloading = False
@@ -586,9 +547,9 @@ def create_data_download_page():
         gr.HTML("""
         <div style="text-align: center; padding: 20px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); 
                     border-radius: 10px; margin-bottom: 20px; color: white;">
-            <h1 style="margin: 0; font-size: 2em;">📥 数据下载与微调数据处理 (步骤0)</h1>
+            <h1 style="margin: 0; font-size: 2em;">📥 原始数据下载 (步骤0)</h1>
             <p style="margin: 10px 0 0 0; font-size: 1.1em; opacity: 0.9;">
-                从 OKX API 下载历史交易数据并自动整理为Kronos微调格式
+                从 OKX API 下载历史交易数据到 data/raw/ 目录
             </p>
         </div>
         """)
@@ -657,9 +618,9 @@ def create_data_download_page():
                 # 微调数据处理选项
                 with gr.Group():
                     auto_process_finetune = gr.Checkbox(
-                        label="自动生成微调数据",
+                        label="显示微调数据提示",
                         value=True,
-                        info="下载完成后自动整理为微调格式"
+                        info="下载完成后提示在步骤1中进行微调数据处理"
                     )
                 
                 # 下载控制按钮
@@ -797,8 +758,8 @@ def create_data_download_page():
                     <h4 style="margin: 0 0 10px 0;">🔧 技术规格</h4>
                     <ul style="margin: 0; padding-left: 20px; line-height: 1.6;">
                         <li><strong>数据格式:</strong> 统一使用 1m 颗粒度</li>
-                        <li><strong>文件命名:</strong> {SYMBOL}_1m.csv</li>
-                        <li><strong>存储位置:</strong> ../data/ 目录</li>
+                        <li><strong>文件命名:</strong> {交易对}_{时间戳}.csv</li>
+                        <li><strong>存储位置:</strong> ../data/raw/ 目录</li>
                         <li><strong>API来源:</strong> OKX REST API</li>
                     </ul>
                 </div>
@@ -813,8 +774,8 @@ def create_data_download_page():
                 </div>
             </div>
             <div style="margin-top: 15px; padding: 15px; background: rgba(255,255,255,0.1); border-radius: 8px;">
-                <h4 style="margin: 0 0 10px 0;">🎯 微调数据处理</h4>
-                <p style="margin: 0; line-height: 1.6;">下载完成后自动按照Kronos微调步骤整理数据，生成 train_data.pkl、val_data.pkl、test_data.pkl 文件，保存在 data/qlib/ 目录下。实时日志将显示详细的处理进度。</p>
+                <h4 style="margin: 0 0 10px 0;">🎯 步骤0：原始数据下载</h4>
+                <p style="margin: 0; line-height: 1.6;"><strong>注意：</strong>此步骤仅负责下载原始数据到 data/raw/ 目录。微调数据处理请在步骤1（数据准备）中进行，运行 finetune/qlib_data_preprocess.py 脚本生成 train_data.pkl、val_data.pkl、test_data.pkl 文件。</p>
             </div>
         </div>
         """)

@@ -25,7 +25,7 @@ def get_system_status():
         # 检查数据文件
         data_files = []
         if status["data_dir"]:
-            data_files = list(app_settings.data_dir.glob("*_1m.csv"))
+            data_files = list(app_settings.data_dir.glob("raw/*_*.csv"))
         
         # 检查模型文件
         model_files = []

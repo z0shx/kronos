@@ -35,6 +35,34 @@ try:
 except ImportError as e:
     FINETUNE_AVAILABLE = False
     print(f"Warning: finetune modules not available: {e}")
+    
+    # 提供备用的 set_seed 函数
+    def set_seed(seed: int, rank: int = 0):
+        """设置随机种子以确保可重现性"""
+        import random
+        actual_seed = seed + rank
+        random.seed(actual_seed)
+        np.random.seed(actual_seed)
+        torch.manual_seed(actual_seed)
+        if torch.cuda.is_available():
+            torch.cuda.manual_seed_all(actual_seed)
+            torch.backends.cudnn.deterministic = True
+            torch.backends.cudnn.benchmark = False
+    
+    def get_model_size(model: torch.nn.Module) -> str:
+        """计算模型参数数量"""
+        total_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
+        if total_params >= 1e9:
+            return f"{total_params / 1e9:.1f}B"
+        elif total_params >= 1e6:
+            return f"{total_params / 1e6:.1f}M"
+        else:
+            return f"{total_params / 1e3:.1f}K"
+    
+    def format_time(seconds: float) -> str:
+        """格式化时间"""
+        import datetime
+        return str(datetime.timedelta(seconds=int(seconds)))
 
 from utils.logger.logger import get_logger
 

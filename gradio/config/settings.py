@@ -48,7 +48,7 @@ class AppSettings(BaseSettings):
     
     # Data format settings
     data_granularity: str = "1m"  # 统一使用1m颗粒度
-    data_file_pattern: str = "{symbol}_1m.csv"
+    data_file_pattern: str = "{symbol}_{timestamp}.csv"
     
     # Model settings
     default_model_config: str = "kronos-base"
