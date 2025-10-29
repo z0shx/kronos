@@ -29,9 +29,13 @@ class KronosDataProcessor:
             qlib_dir: 微调数据输出目录
         """
         if data_dir is None:
-            data_dir = os.path.join(os.path.dirname(__file__), "../../data")
+            # 默认使用 gradio/data/raw 目录
+            gradio_dir = Path(__file__).parent.parent.parent
+            data_dir = gradio_dir / "data" / "raw"
         if qlib_dir is None:
-            qlib_dir = os.path.join(os.path.dirname(__file__), "../../data/qlib")
+            # 默认使用 gradio/data/qlib 目录
+            gradio_dir = Path(__file__).parent.parent.parent
+            qlib_dir = gradio_dir / "data" / "qlib"
             
         self.data_dir = Path(data_dir).resolve()
         self.qlib_dir = Path(qlib_dir).resolve()

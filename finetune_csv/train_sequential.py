@@ -7,12 +7,20 @@ import torch.nn as nn
 from torch.utils.data import DataLoader
 import torch.distributed as dist
 
-sys.path.append('../')
+# Configure PyTorch CUDA memory management
+os.environ['PYTORCH_CUDA_ALLOC_CONF'] = 'expandable_segments:True'
+
+# Add project root to path
+project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, project_root)
+
 from model import Kronos, KronosTokenizer, KronosPredictor
 
-from .config_loader import CustomFinetuneConfig
-from .finetune_tokenizer import train_tokenizer, set_seed, setup_logging as setup_tokenizer_logging
-from .finetune_base_model import train_model, create_dataloaders, setup_logging as setup_basemodel_logging
+# Import from finetune_csv package
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from config_loader import CustomFinetuneConfig
+from finetune_tokenizer import train_tokenizer, set_seed, setup_logging as setup_tokenizer_logging
+from finetune_base_model import train_model, create_dataloaders, setup_logging as setup_basemodel_logging
 
 
 class SequentialTrainer:
@@ -243,15 +251,35 @@ class SequentialTrainer:
         logger.info("Starting fine-tuning training...")
         if self.rank == 0:
             print("Starting fine-tuning training...")
+        
+        # 清理GPU缓存，为训练腾出空间
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+            logger.info("GPU cache cleared before training")
+        
         start_time = time.time()
-        best_val_loss = train_model(
-            model,
-            tokenizer,
-            self.device,
-            self.config,
-            self.config.basemodel_save_path,
-            logger,
-        )
+        try:
+            best_val_loss = train_model(
+                model,
+                tokenizer,
+                self.device,
+                self.config,
+                self.config.basemodel_save_path,
+                logger,
+            )
+        except RuntimeError as e:
+            if "out of memory" in str(e).lower():
+                error_msg = (
+                    f"GPU out of memory during Basemodel training. "
+                    f"Current batch size: {self.config.batch_size}. "
+                    f"Try reducing batch_size to 16 or 8 in the configuration."
+                )
+                logger.error(error_msg)
+                if self.rank == 0:
+                    print(f"ERROR: {error_msg}")
+                raise RuntimeError(error_msg) from e
+            else:
+                raise e
         training_time = time.time() - start_time
         
         final_msg = f"Basemodel training completed! Best validation loss: {best_val_loss:.4f}\nTraining time: {training_time/60:.2f} minutes\nModel saved to: {self.config.basemodel_save_path}"

@@ -82,3 +82,5 @@ test_*
 *.csv
 gradio/data/processed_datasets/
 finetune/data/processed_finetune_datasets/
+gradio/data/processed_finetune_datasets/*.json
+finetune_csv/checkpoints/*

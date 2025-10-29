@@ -14,7 +14,8 @@ class Config:
     instrument = "csi300"
     
     # CSV data configuration (for CSV-based data)
-    csv_data_path = "../data/processed_datasets/ETH-USDT_1m_1095days.csv"
+    # Note: This will be set dynamically by the application
+    csv_data_path = None
     
     # Time range for the entire dataset
     dataset_begin_time = "2022-01-01"
@@ -128,8 +129,8 @@ class Config:
         os.makedirs(self.finetuned_tokenizer_path, exist_ok=True)
         os.makedirs(self.finetuned_predictor_path, exist_ok=True)
         
-        # Validate CSV data path
-        if not os.path.exists(self.csv_data_path):
+        # Validate CSV data path only if it's set
+        if self.csv_data_path is not None and not os.path.exists(self.csv_data_path):
             print(f"Warning: CSV data file not found at {self.csv_data_path}")
             print("Please ensure the data file exists before running preprocessing.")
     
@@ -154,6 +155,13 @@ class Config:
             'save_path': self.finetuned_predictor_path,
             'pretrained_path': self.pretrained_predictor_path,
         }
+    
+    def set_csv_data_path(self, csv_path: str):
+        """Set the CSV data file path."""
+        self.csv_data_path = csv_path
+        if csv_path is not None and not os.path.exists(csv_path):
+            print(f"Warning: CSV data file not found at {csv_path}")
+            print("Please ensure the data file exists before running preprocessing.")
     
     def print_config(self):
         """Print current configuration for debugging."""

@@ -17,9 +17,13 @@ import datetime
 import torch.distributed as dist
 from torch.nn.parallel import DistributedDataParallel as DDP
 
-sys.path.append('../')
+# Add project root to path
+project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, project_root)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
 from model import Kronos, KronosTokenizer, KronosPredictor
-from .config_loader import CustomFinetuneConfig
+from config_loader import CustomFinetuneConfig
 
 
 class CustomKlineDataset(Dataset):
@@ -238,11 +242,44 @@ def create_dataloaders(config):
 
 def train_model(model, tokenizer, device, config, save_dir, logger):
     logger.info("Starting training...")
+    
+    # 添加初始化检查
+    try:
+        logger.info(f"Model type: {type(model)}")
+        logger.info(f"Tokenizer type: {type(tokenizer)}")
+        logger.info(f"Device: {device}")
+        logger.info(f"Model device: {next(model.parameters()).device}")
+        logger.info(f"Tokenizer device: {next(tokenizer.parameters()).device}")
+        
+        # 检查GPU内存
+        if torch.cuda.is_available():
+            total_memory = torch.cuda.get_device_properties(device).total_memory / 1024**3  # GB
+            logger.info(f"Total GPU memory: {total_memory:.2f}GB")
+            
+        # 检查模型参数数量
+        model_params = sum(p.numel() for p in model.parameters())
+        tokenizer_params = sum(p.numel() for p in tokenizer.parameters())
+        logger.info(f"Model parameters: {model_params:,}")
+        logger.info(f"Tokenizer parameters: {tokenizer_params:,}")
+        
+    except Exception as e:
+        logger.error(f"Error during initialization check: {e}")
+        raise e
+    
     use_ddp = dist.is_available() and dist.is_initialized()
     rank = dist.get_rank() if use_ddp else 0
     world_size = dist.get_world_size() if use_ddp else 1
     
-    train_loader, val_loader, train_dataset, val_dataset, train_sampler, val_sampler = create_dataloaders(config)
+    try:
+        logger.info("Creating data loaders...")
+        train_loader, val_loader, train_dataset, val_dataset, train_sampler, val_sampler = create_dataloaders(config)
+        logger.info(f"Train dataset size: {len(train_dataset)}")
+        logger.info(f"Validation dataset size: {len(val_dataset)}")
+        logger.info(f"Train batches per epoch: {len(train_loader)}")
+        logger.info(f"Validation batches per epoch: {len(val_loader)}")
+    except Exception as e:
+        logger.error(f"Error creating data loaders: {e}")
+        raise e
     optimizer = torch.optim.AdamW(
         model.parameters(),
         lr=config.predictor_learning_rate,
@@ -279,17 +316,52 @@ def train_model(model, tokenizer, device, config, save_dir, logger):
         train_batches = 0
         
         for batch_idx, (batch_x, batch_x_stamp) in enumerate(train_loader):
-            batch_x = batch_x.to(device, non_blocking=True)
-            batch_x_stamp = batch_x_stamp.to(device, non_blocking=True)
-            
-            with torch.no_grad():
-                token_seq_0, token_seq_1 = tokenizer.encode(batch_x, half=True)
-            
-            token_in = [token_seq_0[:, :-1], token_seq_1[:, :-1]]
-            token_out = [token_seq_0[:, 1:], token_seq_1[:, 1:]]
-            
-            logits = (model.module if use_ddp else model)(token_in[0], token_in[1], batch_x_stamp[:, :-1, :])
-            loss, s1_loss, s2_loss = (model.module if use_ddp else model).head.compute_loss(logits[0], logits[1], token_out[0], token_out[1])
+            try:
+                batch_x = batch_x.to(device, non_blocking=True)
+                batch_x_stamp = batch_x_stamp.to(device, non_blocking=True)
+                
+                # 添加调试信息
+                if batch_idx == 0:
+                    logger.info(f"Batch shapes - batch_x: {batch_x.shape}, batch_x_stamp: {batch_x_stamp.shape}")
+                    logger.info(f"Device: {device}, Model device: {next(model.parameters()).device}")
+                
+                with torch.no_grad():
+                    token_seq_0, token_seq_1 = tokenizer.encode(batch_x, half=True)
+                
+                # 添加token形状检查
+                if batch_idx == 0:
+                    logger.info(f"Token shapes - token_seq_0: {token_seq_0.shape}, token_seq_1: {token_seq_1.shape}")
+                
+                token_in = [token_seq_0[:, :-1], token_seq_1[:, :-1]]
+                token_out = [token_seq_0[:, 1:], token_seq_1[:, 1:]]
+                
+                # 添加输入形状检查
+                if batch_idx == 0:
+                    logger.info(f"Model input shapes - token_in[0]: {token_in[0].shape}, token_in[1]: {token_in[1].shape}, stamp: {batch_x_stamp[:, :-1, :].shape}")
+                
+                # 检查内存使用
+                if torch.cuda.is_available():
+                    memory_allocated = torch.cuda.memory_allocated(device) / 1024**3  # GB
+                    memory_reserved = torch.cuda.memory_reserved(device) / 1024**3   # GB
+                    if batch_idx == 0:
+                        logger.info(f"GPU Memory - Allocated: {memory_allocated:.2f}GB, Reserved: {memory_reserved:.2f}GB")
+                
+                logits = (model.module if use_ddp else model)(token_in[0], token_in[1], batch_x_stamp[:, :-1, :])
+                loss, s1_loss, s2_loss = (model.module if use_ddp else model).head.compute_loss(logits[0], logits[1], token_out[0], token_out[1])
+                
+            except RuntimeError as e:
+                error_msg = f"Runtime error in batch {batch_idx}: {str(e)}"
+                logger.error(error_msg)
+                if "out of memory" in str(e).lower():
+                    logger.error("GPU out of memory detected. Try reducing batch size or sequence length.")
+                    if torch.cuda.is_available():
+                        torch.cuda.empty_cache()
+                        logger.info("GPU cache cleared.")
+                raise e
+            except Exception as e:
+                error_msg = f"Unexpected error in batch {batch_idx}: {str(e)}"
+                logger.error(error_msg)
+                raise e
             
             optimizer.zero_grad()
             loss.backward()

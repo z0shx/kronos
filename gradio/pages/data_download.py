@@ -1,6 +1,6 @@
 """
 Kronos Gradio - 数据下载页面
-重构版本：支持网络代理配置、Kronos微调数据整理、月份下载、SSE实时日志和清理功能
+简化版本：只负责原始数据下载和管理，移除微调数据处理功能
 """
 import os
 import sys
@@ -21,7 +21,6 @@ sys.path.insert(0, project_root)
 
 from api.okx_rest.client import fetch_trading_pairs
 from core.data_download.downloader import get_data_downloader
-from core.data_download.kronos_data_processor import get_data_processor
 from utils.logger.logger import get_logger
 from config.settings import app_settings
 
@@ -97,21 +96,19 @@ _log_manager = LogManager()
 
 
 class DataDownloadInterface:
-    """数据下载界面管理类 - 重构版本"""
+    """数据下载界面管理类 - 简化版本"""
     
     def __init__(self):
         """初始化数据下载界面"""
         self.downloader = get_data_downloader()
-        self.processor = get_data_processor()
         self.is_downloading = False
-        self.is_processing = False
         self.log_manager = _log_manager
         
         # 从配置获取默认代理设置
         self.default_proxy_url = app_settings.proxy_url or "http://127.0.0.1:20171"
         
-        logger.info("Data download interface initialized with Kronos finetune support")
-        self.log_manager.add_log('INFO', '数据下载界面已初始化，支持Kronos微调数据处理')
+        logger.info("Data download interface initialized")
+        self.log_manager.add_log('INFO', '数据下载界面已初始化')
     
     def add_log(self, level: str, message: str):
         """添加日志到管理器"""
@@ -210,6 +207,7 @@ class DataDownloadInterface:
                     <thead>
                         <tr style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white;">
                             <th style="padding: 12px 8px; border: 1px solid #e5e7eb; text-align: left;">交易对</th>
+                            <th style="padding: 12px 8px; border: 1px solid #e5e7eb; text-align: center;">颗粒度</th>
                             <th style="padding: 12px 8px; border: 1px solid #e5e7eb; text-align: center;">记录数</th>
                             <th style="padding: 12px 8px; border: 1px solid #e5e7eb; text-align: center;">文件大小</th>
                             <th style="padding: 12px 8px; border: 1px solid #e5e7eb; text-align: center;">数据范围</th>
@@ -227,6 +225,9 @@ class DataDownloadInterface:
                     <tr style="background: {bg_color}; transition: background-color 0.2s;">
                         <td style="padding: 10px 8px; border: 1px solid #e5e7eb; font-weight: bold; color: #1f2937;">
                             {file_info['symbol']}
+                        </td>
+                        <td style="padding: 10px 8px; border: 1px solid #e5e7eb; text-align: center; color: #dc2626; font-weight: bold;">
+                            {file_info.get('granularity', '1m')}
                         </td>
                         <td style="padding: 10px 8px; border: 1px solid #e5e7eb; text-align: center; color: #059669;">
                             {file_info['record_count']:,}
@@ -282,16 +283,15 @@ class DataDownloadInterface:
             </div>
             """
     
-    async def start_download_and_process(
+    async def start_download(
         self,
         proxy_url: str,
         selected_symbol: str,
         download_months: int,
         force_redownload: bool,
-        auto_process_finetune: bool,
         progress: gr.Progress = gr.Progress()
     ) -> Tuple[str, str]:
-        """开始下载数据并处理微调数据 - 支持实时日志"""
+        """开始下载数据 - 支持实时日志"""
         try:
             # 清空之前的日志
             self.log_manager.clear_logs()
@@ -306,8 +306,8 @@ class DataDownloadInterface:
                 self.add_log('ERROR', error_msg)
                 return error_msg, self.get_logs_display()
             
-            if self.is_downloading or self.is_processing:
-                error_msg = "⚠️ 正在下载或处理中，请等待当前任务完成"
+            if self.is_downloading:
+                error_msg = "⚠️ 正在下载中，请等待当前任务完成"
                 self.add_log('WARNING', error_msg)
                 return error_msg, self.get_logs_display()
             
@@ -323,16 +323,12 @@ class DataDownloadInterface:
                 self.add_log('INFO', f'使用代理: {proxy_url}')
                 logger.info(f"Using proxy: {proxy_url}")
             
-            # 下载统计
-            download_results = []
-            downloaded_files = []
-            
             start_time = time.time()
             self.add_log('PROGRESS', f'开始下载交易对 {selected_symbol} 的数据...')
             
-            # 第一阶段：下载数据
+            # 下载数据
             try:
-                # 更新进度（70%用于下载）
+                # 更新进度
                 progress(0.1, f"下载 {selected_symbol}")
                 self.add_log('PROGRESS', f"下载 {selected_symbol}")
                 
@@ -340,9 +336,8 @@ class DataDownloadInterface:
                 def symbol_progress_callback(symbol_progress: float, message: str):
                     # 记录详细的下载进度
                     self.add_log('PROGRESS', f"{selected_symbol}: {message}")
-                    # 更新 Gradio 进度条 - 将下载进度映射到总进度的70%
-                    total_progress = symbol_progress * 0.7
-                    progress(total_progress, f"{selected_symbol}: {message}")
+                    # 更新 Gradio 进度条
+                    progress(symbol_progress, f"{selected_symbol}: {message}")
                 
                 # 下载交易对的数据
                 success, msg, stats = await self.downloader.download_historical_data(
@@ -355,29 +350,16 @@ class DataDownloadInterface:
                 
                 if success:
                     result_msg = f"✅ {selected_symbol}: {stats.get('records_count', 0)} 条记录"
-                    download_results.append(result_msg)
                     self.add_log('SUCCESS', result_msg)
-                    
-                    # 记录下载的文件路径
-                    if 'file_path' in stats:
-                        downloaded_files.append(stats['file_path'])
                 else:
                     error_msg = f"❌ {selected_symbol}: {msg}"
-                    download_results.append(error_msg)
                     self.add_log('ERROR', error_msg)
                 
             except Exception as e:
                 error_msg = f"❌ {selected_symbol}: {str(e)}"
-                download_results.append(error_msg)
                 self.add_log('ERROR', error_msg)
                 logger.error(f"Failed to download {selected_symbol}: {e}")
-            
-            # 步骤0只负责下载原始数据，不进行微调数据处理
-            # 微调数据处理应在步骤1（数据准备）时进行
-            if auto_process_finetune and success:
-                self.add_log('INFO', '⚠️ 注意：步骤0只负责下载原始数据')
-                self.add_log('INFO', '📋 微调数据处理请在步骤1（数据准备）中进行')
-                download_results.append("ℹ️ 原始数据下载完成，微调数据处理请在步骤1中进行")
+                success = False
             
             # 完成任务
             self.is_downloading = False
@@ -389,66 +371,36 @@ class DataDownloadInterface:
                 status_icon = "🎉"
                 status_text = "任务完成"
                 self.add_log('SUCCESS', f'任务完成！交易对 {selected_symbol} 下载成功')
+                final_msg = f"{status_icon} {status_text}\n\n📊 下载统计:\n• 交易对: {selected_symbol}\n• 记录数: {stats.get('records_count', 0):,}\n• 文件大小: {stats.get('file_size_mb', 0)} MB\n• 耗时: {total_duration:.1f} 秒\n• 文件路径: {stats.get('file_path', 'N/A')}"
             else:
                 status_icon = "❌"
                 status_text = "任务失败"
                 self.add_log('ERROR', f'任务失败！交易对 {selected_symbol} 下载失败')
+                final_msg = f"{status_icon} {status_text}\n\n❌ 下载失败: {msg}"
             
-            self.add_log('INFO', f'总耗时: {total_duration:.1f} 秒')
-            
-            summary = f"""
-{status_icon} {status_text}
-
-📊 任务统计:
-• 交易对: {selected_symbol}
-• 下载状态: {'成功' if success else '失败'}
-• 下载月数: {download_months} 个月
-• 总耗时: {total_duration:.1f} 秒
-
-📋 详细结果:
-{chr(10).join(download_results)}
-            """
-            
-            # 更新进度到100%
-            progress(1.0, f"{status_text} - {selected_symbol}")
-            
-            return summary.strip(), self.get_logs_display()
+            return final_msg, self.get_logs_display()
             
         except Exception as e:
             self.is_downloading = False
-            error_msg = f"任务执行过程中发生错误: {str(e)}"
+            error_msg = f"下载过程中发生错误: {str(e)}"
             self.add_log('ERROR', error_msg)
             logger.error(error_msg)
-            return error_msg, self.get_logs_display()
-
+            return f"❌ {error_msg}", self.get_logs_display()
+    
     async def stop_download(self) -> str:
-        """停止下载"""
+        """停止下载任务"""
         try:
-            if not self.is_downloading and not self.is_processing:
-                msg = "ℹ️ 当前没有正在进行的下载或处理任务"
-                self.add_log('INFO', msg)
-                return msg
-            
             # 停止下载器
             if self.is_downloading:
                 self.add_log('INFO', '正在停止下载任务...')
-                success = await self.downloader.stop_download()
-                if success:
-                    self.is_downloading = False
-                    msg = "✅ 下载已停止"
-                    self.add_log('SUCCESS', msg)
-                    return msg
-                else:
-                    msg = "❌ 停止下载失败"
-                    self.add_log('ERROR', msg)
-                    return msg
-            
-            # 停止处理器
-            if self.is_processing:
-                self.add_log('INFO', '正在停止数据处理任务...')
-                self.is_processing = False
-                msg = "✅ 数据处理已停止"
+                await self.downloader.stop_download()
+                self.is_downloading = False
+                msg = "✅ 下载任务已停止"
                 self.add_log('SUCCESS', msg)
+                return msg
+            else:
+                msg = "ℹ️ 当前没有正在进行的下载任务"
+                self.add_log('INFO', msg)
                 return msg
                 
         except Exception as e:
@@ -456,57 +408,6 @@ class DataDownloadInterface:
             self.add_log('ERROR', error_msg)
             logger.error(f"Failed to stop tasks: {e}")
             return error_msg
-    
-    async def clear_finetune_data(self) -> str:
-        """清理微调数据"""
-        try:
-            self.add_log('INFO', '开始清理微调数据...')
-            success, message = await self.processor.clear_finetune_data()
-            
-            if success:
-                self.add_log('SUCCESS', f'微调数据清理完成: {message}')
-            else:
-                self.add_log('ERROR', f'微调数据清理失败: {message}')
-            
-            return message
-        except Exception as e:
-            error_msg = f"清理微调数据失败: {str(e)}"
-            self.add_log('ERROR', error_msg)
-            logger.error(error_msg)
-            return error_msg
-    
-    def get_finetune_data_info(self) -> str:
-        """获取微调数据信息"""
-        try:
-            pickle_files = self.processor.get_existing_pickle_files()
-            
-            if not pickle_files:
-                return "📁 微调数据目录: 空\n\nℹ️ 还没有生成微调数据文件"
-            
-            info_lines = ["📁 微调数据文件:"]
-            total_size = 0
-            
-            for file_info in pickle_files:
-                size_mb = file_info.get('size_mb', 0)
-                total_size += size_mb
-                modified = file_info.get('modified_time', 'Unknown')
-                symbols = file_info.get('symbol_count', 0)
-                
-                if isinstance(modified, datetime):
-                    modified_str = modified.strftime('%Y-%m-%d %H:%M')
-                else:
-                    modified_str = str(modified)
-                
-                info_lines.append(f"• {file_info['name']}: {size_mb:.1f}MB, {symbols} 符号, {modified_str}")
-            
-            info_lines.append(f"\n📊 总大小: {total_size:.1f}MB")
-            info_lines.append(f"📂 存储位置: {self.processor.qlib_dir}")
-            
-            return "\n".join(info_lines)
-            
-        except Exception as e:
-            logger.error(f"Failed to get finetune data info: {e}")
-            return f"❌ 获取微调数据信息失败: {str(e)}"
     
     def delete_data_file(self, symbol: str) -> Tuple[str, str]:
         """删除数据文件"""
@@ -517,13 +418,17 @@ class DataDownloadInterface:
             success, msg = self.downloader.delete_data_file(symbol)
             
             if success:
+                self.add_log('SUCCESS', f"删除文件成功: {msg}")
                 return f"✅ {msg}", self.get_existing_files_info()
             else:
+                self.add_log('ERROR', f"删除文件失败: {msg}")
                 return f"❌ {msg}", self.get_existing_files_info()
                 
         except Exception as e:
             logger.error(f"Failed to delete data file: {e}")
-            return f"❌ 删除失败: {str(e)}", self.get_existing_files_info()
+            error_msg = f"删除失败: {str(e)}"
+            self.add_log('ERROR', error_msg)
+            return f"❌ {error_msg}", self.get_existing_files_info()
 
 
 # 全局界面实例
@@ -547,7 +452,7 @@ def create_data_download_page():
         gr.HTML("""
         <div style="text-align: center; padding: 20px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); 
                     border-radius: 10px; margin-bottom: 20px; color: white;">
-            <h1 style="margin: 0; font-size: 2em;">📥 原始数据下载 (步骤0)</h1>
+            <h1 style="margin: 0; font-size: 2em;">📥 步骤1: 数据下载</h1>
             <p style="margin: 10px 0 0 0; font-size: 1.1em; opacity: 0.9;">
                 从 OKX API 下载历史交易数据到 data/raw/ 目录
             </p>
@@ -615,14 +520,6 @@ def create_data_download_page():
                         info="忽略现有文件，重新下载全部数据"
                     )
                 
-                # 微调数据处理选项
-                with gr.Group():
-                    auto_process_finetune = gr.Checkbox(
-                        label="显示微调数据提示",
-                        value=True,
-                        info="下载完成后提示在步骤1中进行微调数据处理"
-                    )
-                
                 # 下载控制按钮
                 with gr.Row():
                     download_btn = gr.Button(
@@ -688,33 +585,6 @@ def create_data_download_page():
                         autoscroll=True
                     )
                 
-                # 微调数据管理
-                with gr.Group():
-                    gr.HTML("""
-                    <div style="background: #e8f5e8; padding: 10px; border-radius: 6px; margin-bottom: 10px;">
-                        <h4 style="margin: 0; color: #2e7d32;">🎯 微调数据管理</h4>
-                    </div>
-                    """)
-                    
-                    with gr.Row():
-                        refresh_finetune_btn = gr.Button(
-                            "🔄 刷新信息",
-                            variant="secondary",
-                            size="sm"
-                        )
-                        clear_finetune_btn = gr.Button(
-                            "🗑️ 清理数据",
-                            variant="stop",
-                            size="sm"
-                        )
-                    
-                    finetune_info = gr.Textbox(
-                        label="微调数据信息",
-                        value=interface.get_finetune_data_info(),
-                        interactive=False,
-                        lines=4
-                    )
-                
                 # 原始文件管理
                 with gr.Group():
                     gr.HTML("""
@@ -758,8 +628,9 @@ def create_data_download_page():
                     <h4 style="margin: 0 0 10px 0;">🔧 技术规格</h4>
                     <ul style="margin: 0; padding-left: 20px; line-height: 1.6;">
                         <li><strong>数据格式:</strong> 统一使用 1m 颗粒度</li>
-                        <li><strong>文件命名:</strong> {交易对}_{时间戳}.csv</li>
-                        <li><strong>存储位置:</strong> ../data/raw/ 目录</li>
+                        <li><strong>CSV字段:</strong> timestamps, open, high, low, close, volume, amount</li>
+                        <li><strong>文件命名:</strong> {交易对}_{颗粒度}_{时间戳}.csv</li>
+                        <li><strong>存储位置:</strong> data/raw/ 目录</li>
                         <li><strong>API来源:</strong> OKX REST API</li>
                     </ul>
                 </div>
@@ -769,13 +640,13 @@ def create_data_download_page():
                         <li><strong>分页下载:</strong> 每次请求300条数据</li>
                         <li><strong>增量更新:</strong> 自动检测现有数据</li>
                         <li><strong>并发下载:</strong> 支持多交易对同时下载</li>
-                        <li><strong>实时日志:</strong> SSE实时展示下载进度</li>
+                        <li><strong>实时日志:</strong> 文本日志实时展示下载进度</li>
                     </ul>
                 </div>
             </div>
             <div style="margin-top: 15px; padding: 15px; background: rgba(255,255,255,0.1); border-radius: 8px;">
-                <h4 style="margin: 0 0 10px 0;">🎯 步骤0：原始数据下载</h4>
-                <p style="margin: 0; line-height: 1.6;"><strong>注意：</strong>此步骤仅负责下载原始数据到 data/raw/ 目录。微调数据处理请在步骤1（数据准备）中进行，运行 finetune/qlib_data_preprocess.py 脚本生成 train_data.pkl、val_data.pkl、test_data.pkl 文件。</p>
+                <h4 style="margin: 0 0 10px 0;">🎯 步骤1：数据下载</h4>
+                <p style="margin: 0; line-height: 1.6;"><strong>工作流说明：</strong>这是简化版预测平台的第一步。下载的数据将保存到 data/raw/ 目录，使用新的命名格式 {交易对}_{颗粒度}_{时间戳}.csv，可在步骤2（微调训练）中智能选择使用。</p>
             </div>
         </div>
         """)
@@ -788,10 +659,10 @@ def create_data_download_page():
             outputs=trading_pairs
         )
         
-        # 开始下载和处理 - 更新为返回两个输出
+        # 开始下载 - 移除微调数据处理参数
         download_btn.click(
-            fn=interface.start_download_and_process,
-            inputs=[proxy_url, trading_pairs, download_months, force_redownload, auto_process_finetune],
+            fn=interface.start_download,
+            inputs=[proxy_url, trading_pairs, download_months, force_redownload],
             outputs=[status_display, logs_display],
             show_progress=True
         )
@@ -818,18 +689,6 @@ def create_data_download_page():
         refresh_files_btn.click(
             fn=lambda: interface.get_existing_files_info(),
             outputs=files_display
-        )
-        
-        # 刷新微调数据信息
-        refresh_finetune_btn.click(
-            fn=lambda: interface.get_finetune_data_info(),
-            outputs=finetune_info
-        )
-        
-        # 清理微调数据
-        clear_finetune_btn.click(
-            fn=interface.clear_finetune_data,
-            outputs=status_display
         )
         
         # 删除文件

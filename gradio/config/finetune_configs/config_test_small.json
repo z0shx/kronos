@@ -1,0 +1,8 @@
+{
+  "data_source": "csv",
+  "csv_file_path": "/home/zshx/code/Kronos/gradio/data/raw/test_data.csv",
+  "predictor_epochs": 1,
+  "predictor_batch_size": 2,
+  "predictor_learning_rate": 0.0001,
+  "device": "cpu"
+}

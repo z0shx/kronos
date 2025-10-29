@@ -1,8 +1,9 @@
 """
-Kronos Gradio Web Application
-基于 Kronos 时间序列预测模型的时间序列预测平台
-专注于数据下载、模型微调、预测推理和图表可视化
+Kronos Gradio Web Application - 简化版
+基于 Kronos 时间序列预测模型的简化预测平台
+专注于三步核心工作流：数据下载 → 微调训练 → 预测推理
 """
+import os
 import gradio as gr
 from pathlib import Path
 import sys
@@ -12,11 +13,9 @@ sys.path.append(str(Path(__file__).parent))
 
 from config.settings import app_settings
 from utils.logger.logger import get_logger
-from pages.home import create_home_page
 from pages.data_download import create_data_download_page
 from pages.model_training import create_model_training_page
 from pages.prediction import create_prediction_page
-from pages.charts import create_charts_page
 
 # Initialize logger
 logger = get_logger("app")
@@ -94,43 +93,35 @@ def create_app() -> gr.Blocks:
         with gr.Row():
             gr.HTML(f"""
             <div class="main-header">
-                <h1>🚀 {app_settings.app_name}</h1>
-                <p>基于 Kronos 时间序列预测模型的智能预测平台</p>
-                <p>专注于时间序列数据分析与预测推理</p>
+                <h1>🚀 Kronos Gradio</h1>
+                <p>基于 Kronos 时间序列预测模型的三步工作流平台</p>
+                <p>数据下载 → 微调训练 → 预测推理</p>
                 <p>版本: {app_settings.app_version}</p>
             </div>
             """)
         
-        # Navigation tabs
+        # Navigation tabs - 简化为三个核心页面
         with gr.Tabs() as tabs:
             
-            # 主页 - 系统概览
-            with gr.TabItem("🏠 主页", id="home"):
-                create_home_page()
-            
-            # 步骤0：数据下载页面
-            with gr.TabItem("📥 数据下载 (步骤0)", id="download"):
+            # 步骤1：数据下载页面
+            with gr.TabItem("📥 步骤1: 数据下载", id="download"):
                 create_data_download_page()
             
-            # 步骤1：模型微调页面
-            with gr.TabItem("🤖 模型微调 (步骤1)", id="training"):
+            # 步骤2：微调训练页面
+            with gr.TabItem("🤖 步骤2: 微调训练", id="training"):
                 create_model_training_page()
             
-            # 步骤2：预测推理页面
-            with gr.TabItem("🔮 预测推理 (步骤2)", id="prediction"):
+            # 步骤3：预测推理页面
+            with gr.TabItem("🔮 步骤3: 预测推理", id="prediction"):
                 create_prediction_page()
-            
-            # 步骤3：图表可视化页面
-            with gr.TabItem("📊 图表可视化 (步骤3)", id="charts"):
-                create_charts_page()
         
         # Footer
         with gr.Row():
             gr.HTML("""
             <div style="text-align: center; padding: 20px; color: #6b7280; border-top: 1px solid #e5e7eb; margin-top: 20px;">
-                <p>Kronos Gradio Web Application - 时间序列预测平台</p>
-                <p>基于 main.py 四步工作流程：数据下载 → 模型微调 → 预测推理 → 图表生成</p>
-                <p>专注于智能预测分析，不涉及任何交易功能</p>
+                <p>Kronos 简化版预测平台 - 专注于核心工作流</p>
+                <p>三步工作流程：数据下载 → 微调训练 → 预测推理</p>
+                <p>基于 finetune_csv 流程，专注于智能预测分析</p>
             </div>
             """)
     
@@ -141,15 +132,18 @@ def create_app() -> gr.Blocks:
 def main():
     """Main application entry point"""
     try:
+        # Check for environment variable override
+        port = int(os.environ.get('GRADIO_SERVER_PORT', app_settings.port))
+        
         logger.warning(f"Starting {app_settings.app_name} v{app_settings.app_version}")
-        logger.warning(f"Server configuration: {app_settings.host}:{app_settings.port}")
+        logger.warning(f"Server configuration: {app_settings.host}:{port}")
         
         # Create and launch the application
         app = create_app()
         
         app.launch(
             server_name=app_settings.host,
-            server_port=app_settings.port,
+            server_port=port,
             debug=app_settings.debug,
             share=False,
             show_error=True,

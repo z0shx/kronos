@@ -14,7 +14,7 @@ class AppSettings(BaseSettings):
     
     # Application settings
     app_name: str = "Kronos Gradio"
-    app_version: str = "0.1.0"
+    app_version: str = "0.1.1"
     debug: bool = False
     
     # Server settings
@@ -27,13 +27,20 @@ class AppSettings(BaseSettings):
     log_format: str = "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
     log_dir: Optional[str] = None
     
-    # Data settings
-    data_dir: Path = Field(default_factory=lambda: Path("../data"))
-    model_dir: Path = Field(default_factory=lambda: Path("../finetune_csv/checkpoints"))
-    prediction_dir: Path = Field(default_factory=lambda: Path("../data/predictions"))
-    chart_dir: Path = Field(default_factory=lambda: Path("../data/charts"))
+    # Data settings - 统一路径配置
+    data_dir: Path = Field(default_factory=lambda: Path(__file__).parent.parent / "data")
+    raw_data_dir: Path = Field(default_factory=lambda: Path(__file__).parent.parent / "data" / "raw")
+    processed_data_dir: Path = Field(default_factory=lambda: Path(__file__).parent.parent / "data" / "processed")
+    qlib_data_dir: Path = Field(default_factory=lambda: Path(__file__).parent.parent / "data" / "qlib")
+    
+    # Model and output directories
+    model_dir: Path = Field(default_factory=lambda: Path(__file__).parent.parent.parent / "finetune_csv" / "checkpoints")
+    prediction_dir: Path = Field(default_factory=lambda: Path(__file__).parent.parent / "data" / "predictions")
+    chart_dir: Path = Field(default_factory=lambda: Path(__file__).parent.parent / "data" / "charts")
+    checkpoint_dir: Path = Field(default_factory=lambda: Path(__file__).parent.parent / "checkpoints")
+    
+    # Legacy settings for backward compatibility
     output_dir: Optional[str] = None
-    checkpoint_dir: Optional[str] = None
     
     # OKX API settings (for backward compatibility)
     okx_api_key: Optional[str] = None
@@ -73,7 +80,14 @@ class AppSettings(BaseSettings):
     chart_update_interval: int = 5  # seconds
     max_chart_points: int = 1000
     
-
+    def __post_init__(self):
+        """确保所有目录存在"""
+        for attr_name in ['data_dir', 'raw_data_dir', 'processed_data_dir', 'qlib_data_dir', 
+                         'prediction_dir', 'chart_dir', 'checkpoint_dir']:
+            if hasattr(self, attr_name):
+                path = getattr(self, attr_name)
+                if isinstance(path, Path):
+                    path.mkdir(parents=True, exist_ok=True)
     
     @property
     def okx_api(self) -> 'OKXAPISettings':
@@ -102,7 +116,7 @@ class OKXAPISettings(BaseSettings):
     proxy_enabled: Optional[str] = None
     proxy_url: Optional[str] = None
     
-    # Directory settings
+    # Directory settings (deprecated - use AppSettings instead)
     data_dir: Optional[str] = None
     output_dir: Optional[str] = None
     model_dir: Optional[str] = None
@@ -131,7 +145,13 @@ def load_config_from_yaml(config_path: str) -> Dict[str, Any]:
 
 def get_app_settings() -> AppSettings:
     """Get application settings instance"""
-    return AppSettings()
+    settings = AppSettings()
+    # 确保目录创建
+    try:
+        settings.__post_init__()
+    except Exception:
+        pass  # 忽略目录创建错误
+    return settings
 
 
 def get_okx_settings() -> OKXAPISettings:

@@ -377,7 +377,7 @@ class OKXRestClient:
                 amount = (open_price + high_price + low_price + close_price) / 4 * volume
                 
                 converted_data.append({
-                    'timestamp': dt,
+                    'timestamps': dt,  # 使用复数形式以符合finetune_csv要求
                     'open': open_price,
                     'high': high_price,
                     'low': low_price,

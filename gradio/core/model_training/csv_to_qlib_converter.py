@@ -27,7 +27,12 @@ class CSVToQlibConverter:
         Args:
             output_dir: 输出目录，默认为 ../data/qlib_processed
         """
-        self.output_dir = output_dir or "../data/qlib_processed"
+        if output_dir is None:
+            # 默认使用 gradio/data/qlib_processed 目录
+            gradio_dir = Path(__file__).parent.parent.parent
+            self.output_dir = str(gradio_dir / "data" / "qlib_processed")
+        else:
+            self.output_dir = output_dir
         Path(self.output_dir).mkdir(parents=True, exist_ok=True)
         
         # 标准字段映射

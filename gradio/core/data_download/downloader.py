@@ -25,21 +25,25 @@ logger = get_logger("core.data_download")
 class KronosDataDownloader:
     """Kronos 数据下载器 - 参考 main.py 实现"""
     
-    def __init__(self, data_dir: str = "../data"):
+    def __init__(self, data_dir: Optional[str] = None):
         """
         初始化下载器
         
         Args:
-            data_dir: 数据存储目录 (相对于 gradio/ 目录)
+            data_dir: 数据存储目录，默认使用项目根目录的 data
         """
-        # 确保 data_dir 是 Path 对象
-        if isinstance(data_dir, str):
-            self.data_dir = Path(data_dir)
-        else:
-            self.data_dir = data_dir
+        # 获取项目根目录 (Kronos/)
+        project_root = Path(__file__).parent.parent.parent.parent
         
-        # 确保目录存在
-        self.data_dir.mkdir(parents=True, exist_ok=True)
+        # 设置数据目录 - 统一使用项目根目录的 data
+        if data_dir is None:
+            self.data_dir = project_root / "data"
+        else:
+            self.data_dir = Path(data_dir)
+        
+        # 创建原始数据目录 - 统一使用 data/raw
+        self.raw_data_dir = self.data_dir / "raw"
+        self.raw_data_dir.mkdir(parents=True, exist_ok=True)
         
         # 下载状态
         self.is_downloading = False
@@ -47,7 +51,9 @@ class KronosDataDownloader:
         self.current_status = ""
         self.download_stats = {}
         
-        logger.warning(f"Data downloader initialized, data directory: {self.data_dir.absolute()}")
+        logger.warning(f"Data downloader initialized")
+        logger.warning(f"Data directory: {self.data_dir.absolute()}")
+        logger.warning(f"Raw data directory: {self.raw_data_dir.absolute()}")
     
     async def get_trading_pairs(self) -> Tuple[bool, str, List[str]]:
         """
@@ -149,20 +155,11 @@ class KronosDataDownloader:
                 if progress_callback:
                     progress_callback(0.1, self.current_status)
                 
-                # 指定输出文件路径，使用新的命名格式
-                # 确保 self.data_dir 是 Path 对象
-                if isinstance(self.data_dir, str):
-                    self.data_dir = Path(self.data_dir)
-                
                 # 生成时间戳（秒）
                 timestamp_seconds = int(datetime.now().timestamp())
                 
-                # 创建原始数据目录
-                raw_data_dir = self.data_dir / "raw"
-                raw_data_dir.mkdir(parents=True, exist_ok=True)
-                
-                # 新的文件命名格式：{SYMBOL}_{timestamp_seconds}.csv
-                output_file = raw_data_dir / f"{symbol.replace('-', '_')}_{timestamp_seconds}.csv"
+                # 新的文件命名格式：{交易对}_{颗粒度}_{时间戳}.csv，保存到统一的 raw 目录
+                output_file = self.raw_data_dir / f"{symbol}_{bar}_{timestamp_seconds}.csv"
                 
                 # 执行下载
                 result = await downloader.download_historical_data(
@@ -241,9 +238,13 @@ class KronosDataDownloader:
         try:
             df = pd.DataFrame(kline_data)
             
-            # 确保时间戳格式正确
-            if 'timestamp' in df.columns:
-                df['timestamp'] = pd.to_datetime(df['timestamp'])
+            # 确保时间戳格式正确 - 使用timestamps字段以符合finetune_csv要求
+            if 'timestamps' in df.columns:
+                df['timestamps'] = pd.to_datetime(df['timestamps'])
+            elif 'timestamp' in df.columns:
+                # 兼容旧格式，转换为新格式
+                df['timestamps'] = pd.to_datetime(df['timestamp'])
+                df = df.drop('timestamp', axis=1)
             
             # 确保数值列的数据类型
             numeric_columns = ['open', 'high', 'low', 'close', 'volume', 'amount']
@@ -252,7 +253,7 @@ class KronosDataDownloader:
                     df[col] = pd.to_numeric(df[col], errors='coerce')
             
             # 按时间排序
-            df = df.sort_values('timestamp').reset_index(drop=True)
+            df = df.sort_values('timestamps').reset_index(drop=True)
             
             logger.debug(f"Converted {len(df)} records to DataFrame")
             return df
@@ -261,29 +262,17 @@ class KronosDataDownloader:
             logger.error(f"Failed to convert data to DataFrame: {e}")
             return pd.DataFrame()
     
-    def _save_to_csv(self, df: pd.DataFrame, symbol: str) -> Tuple[bool, str]:
+    def _save_to_csv(self, df: pd.DataFrame, symbol: str, granularity: str = "1m") -> Tuple[bool, str]:
         """
         保存数据到CSV文件
-        文件命名格式: {SYMBOL}_{timestamp_seconds}.csv
+        文件命名格式: {交易对}_{颗粒度}_{时间戳}.csv，保存到统一的 raw 目录
         """
         try:
-            # 确保 self.data_dir 是 Path 对象
-            if isinstance(self.data_dir, str):
-                self.data_dir = Path(self.data_dir)
-            
             # 生成时间戳（秒）
             timestamp_seconds = int(datetime.now().timestamp())
             
-            # 创建原始数据目录
-            raw_data_dir = self.data_dir / "raw"
-            raw_data_dir.mkdir(parents=True, exist_ok=True)
-            
-            # 新的文件命名格式：ETH_USDT_时间戳秒.csv
-            file_path = raw_data_dir / f"{symbol.replace('-', '_')}_{timestamp_seconds}.csv"
-            
-            # 确保 file_path 是 Path 对象
-            if isinstance(file_path, str):
-                file_path = Path(file_path)
+            # 新的文件命名格式：ETH-USDT_1m_时间戳秒.csv，保存到统一的 raw 目录
+            file_path = self.raw_data_dir / f"{symbol}_{granularity}_{timestamp_seconds}.csv"
             
             # 保存为CSV
             df.to_csv(file_path, index=False)
@@ -299,7 +288,8 @@ class KronosDataDownloader:
     def get_existing_data_files(self) -> List[Dict[str, Any]]:
         """
         获取已存在的数据文件列表
-        新格式: {SYMBOL}_{timestamp_seconds}.csv (如: BTC_USDT_1234567890.csv)
+        新格式: {交易对}_{颗粒度}_{时间戳}.csv (如: ETH-USDT_1m_1234567890.csv)
+        从统一的 raw 目录读取
         
         Returns:
             文件信息列表
@@ -307,37 +297,45 @@ class KronosDataDownloader:
         try:
             files_info = []
             
-            # 确保 self.data_dir 是 Path 对象
-            if isinstance(self.data_dir, str):
-                self.data_dir = Path(self.data_dir)
-            
-            # 检查 raw 数据目录
-            raw_data_dir = self.data_dir / "raw"
-            if not raw_data_dir.exists():
+            # 检查统一的 raw 数据目录
+            if not self.raw_data_dir.exists():
+                logger.warning(f"Raw data directory does not exist: {self.raw_data_dir}")
                 return files_info
             
-            # 搜索新格式的文件: *_*.csv (排除旧格式 *_1m.csv)
-            for file_path in raw_data_dir.glob("*_*.csv"):
-                # 跳过旧格式的文件
-                if file_path.name.endswith('_1m.csv'):
-                    continue
-                    
+            # 搜索所有CSV文件: *.csv
+            for file_path in self.raw_data_dir.glob("*.csv"):
                 try:
                     # 获取文件基本信息
                     stat = file_path.stat()
                     file_size_mb = round(stat.st_size / (1024 * 1024), 2)
                     modified_time = datetime.fromtimestamp(stat.st_mtime)
                     
-                    # 从文件名解析交易对和时间戳
-                    # 格式: BTC_USDT_1234567890.csv
+                    # 从文件名解析交易对、颗粒度和时间戳
                     file_stem = file_path.stem  # 去掉 .csv
                     parts = file_stem.split('_')
                     
                     if len(parts) >= 3:
-                        # 最后一部分是时间戳，前面的部分组成交易对
+                        # 新格式: ETH-USDT_1m_1234567890.csv
+                        # 最后一部分是时间戳，倒数第二部分是颗粒度，前面的部分组成交易对
                         timestamp_part = parts[-1]
-                        symbol_parts = parts[:-1]
+                        granularity = parts[-2]
+                        symbol_parts = parts[:-2]
                         symbol = '_'.join(symbol_parts)
+                        
+                        # 验证时间戳是否为数字
+                        try:
+                            timestamp_int = int(timestamp_part)
+                            # 转换为可读时间
+                            timestamp_readable = datetime.fromtimestamp(timestamp_int).strftime('%Y-%m-%d %H:%M:%S')
+                        except ValueError:
+                            # 如果不是有效时间戳，跳过此文件
+                            continue
+                    elif len(parts) == 2:
+                        # 旧格式: BTC-USDT_1761549269.csv
+                        # 第一部分是交易对，第二部分是时间戳，默认颗粒度为1m
+                        symbol = parts[0]
+                        timestamp_part = parts[1]
+                        granularity = "1m"  # 默认颗粒度
                         
                         # 验证时间戳是否为数字
                         try:
@@ -377,6 +375,7 @@ class KronosDataDownloader:
                     
                     files_info.append({
                         'symbol': symbol,
+                        'granularity': granularity,
                         'file_name': file_path.name,
                         'file_path': str(file_path),
                         'file_size_mb': file_size_mb,
@@ -442,33 +441,23 @@ class KronosDataDownloader:
     def delete_data_file(self, symbol: str) -> Tuple[bool, str]:
         """
         删除指定交易对的数据文件
-        新格式: {SYMBOL}_{timestamp_seconds}.csv
+        新格式: {交易对}_{颗粒度}_{时间戳}.csv
+        从统一的 raw 目录删除
         
         Args:
-            symbol: 交易对符号 (如: BTC-USDT 或 BTC_USDT)
+            symbol: 交易对符号 (如: ETH-USDT)
             
         Returns:
             (success, message)
         """
         try:
-            # 确保 self.data_dir 是 Path 对象
-            if isinstance(self.data_dir, str):
-                self.data_dir = Path(self.data_dir)
+            # 检查统一的 raw 数据目录
+            if not self.raw_data_dir.exists():
+                return False, f"数据目录不存在: {self.raw_data_dir}"
             
-            # 检查 raw 数据目录
-            raw_data_dir = self.data_dir / "raw"
-            if not raw_data_dir.exists():
-                return False, f"数据目录不存在: {raw_data_dir}"
-            
-            # 标准化交易对格式 (将 BTC-USDT 转换为 BTC_USDT)
-            normalized_symbol = symbol.replace('-', '_')
-            
-            # 查找匹配的文件 (格式: BTC_USDT_*.csv)
-            pattern = f"{normalized_symbol}_*.csv"
-            matching_files = list(raw_data_dir.glob(pattern))
-            
-            # 过滤掉旧格式的文件 (*_1m.csv)
-            matching_files = [f for f in matching_files if not f.name.endswith('_1m.csv')]
+            # 查找匹配的文件 (格式: ETH-USDT_*_*.csv)
+            pattern = f"{symbol}_*_*.csv"
+            matching_files = list(self.raw_data_dir.glob(pattern))
             
             if not matching_files:
                 return False, f"未找到交易对 {symbol} 的数据文件"

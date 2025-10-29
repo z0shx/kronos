@@ -167,7 +167,7 @@ if __name__ == '__main__':
     
     parser = argparse.ArgumentParser(description='Preprocess CSV financial data for Kronos fine-tuning')
     parser.add_argument('--csv_path', type=str, 
-                       default='data/processed_datasets/ETH-USDT_1m_1095days.csv',
+                       required=True,
                        help='Path to the CSV file containing financial data')
     
     args = parser.parse_args()

@@ -721,12 +721,8 @@ def create_charts_page():
             return status_text, progress_val
         return "等待任务启动...", 0
     
-    # 每2秒更新一次进度
-    progress_timer = gr.Timer(2.0)
-    progress_timer.tick(
-        fn=update_progress,
-        outputs=[status_batch, progress_batch]
-    )
+    # 手动刷新进度（简化版本）
+    # 用户可以通过刷新按钮手动更新进度
 
 
 if __name__ == "__main__":

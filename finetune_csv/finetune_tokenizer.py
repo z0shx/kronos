@@ -15,10 +15,17 @@ from logging.handlers import RotatingFileHandler
 import torch.distributed as dist
 from torch.nn.parallel import DistributedDataParallel as DDP
 
-sys.path.append("../")
+# Configure PyTorch CUDA memory management
+os.environ['PYTORCH_CUDA_ALLOC_CONF'] = 'expandable_segments:True'
+
+# Add project root to path
+project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, project_root)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
 from model import KronosTokenizer
-from .finetune_base_model import CustomKlineDataset
-from .config_loader import CustomFinetuneConfig
+from finetune_base_model import CustomKlineDataset
+from config_loader import CustomFinetuneConfig
 
 
 def set_seed(seed: int, rank: int = 0):
@@ -44,6 +51,25 @@ def get_model_size(model: torch.nn.Module) -> str:
 
 def format_time(seconds: float) -> str:
     return str(datetime.timedelta(seconds=int(seconds)))
+
+
+def log_gpu_memory(logger, prefix=""):
+    """Log current GPU memory usage"""
+    if torch.cuda.is_available():
+        allocated = torch.cuda.memory_allocated() / 1024**3  # GB
+        reserved = torch.cuda.memory_reserved() / 1024**3   # GB
+        max_allocated = torch.cuda.max_memory_allocated() / 1024**3  # GB
+        logger.info(f"{prefix}GPU Memory - Allocated: {allocated:.2f}GB, Reserved: {reserved:.2f}GB, Max: {max_allocated:.2f}GB")
+        return allocated, reserved, max_allocated
+    return 0, 0, 0
+
+
+def clear_gpu_memory(logger=None):
+    """Clear GPU memory cache"""
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+        if logger:
+            logger.info("GPU memory cache cleared")
 
 
 def setup_logging(exp_name: str, log_dir: str, rank: int = 0) -> logging.Logger:
@@ -154,6 +180,10 @@ def train_tokenizer(model, device, config, save_dir, logger):
     rank = dist.get_rank() if use_ddp else 0
     world_size = dist.get_world_size() if use_ddp else 1
     
+    # Clear GPU memory before starting training
+    clear_gpu_memory(logger)
+    log_gpu_memory(logger, "Initial ")
+    
     train_loader, val_loader, train_dataset, val_dataset, train_sampler, val_sampler = create_dataloaders(config)
     
     optimizer = torch.optim.AdamW(
@@ -183,6 +213,11 @@ def train_tokenizer(model, device, config, save_dir, logger):
     for epoch in range(config.tokenizer_epochs):
         epoch_start_time = time.time()
         model.train()
+        
+        # Clear GPU memory at the start of each epoch
+        if epoch > 0:  # Skip first epoch to avoid clearing initial setup
+            clear_gpu_memory(logger)
+        log_gpu_memory(logger, f"Epoch {epoch+1} start ")
         
         train_dataset.set_epoch_seed(epoch * 10000)
         val_dataset.set_epoch_seed(0)
@@ -230,6 +265,9 @@ def train_tokenizer(model, device, config, save_dir, logger):
                 logger.info(detail_msg)
                 if rank == 0:
                     print(detail_msg)
+                
+                # Log GPU memory usage periodically
+                log_gpu_memory(logger, f"Step {batch_idx+1} ")
             
             batch_idx_global += 1
         
@@ -264,6 +302,9 @@ def train_tokenizer(model, device, config, save_dir, logger):
         logger.info(epoch_summary)
         if rank == 0:
             print(epoch_summary)
+        
+        # Log GPU memory usage at end of epoch
+        log_gpu_memory(logger, f"Epoch {epoch+1} end ")
         
         if avg_val_loss < best_val_loss:
             best_val_loss = avg_val_loss
