@@ -1,14 +1,12 @@
 data:
   clip: 5.0
   data_path: /home/zshx/code/Kronos/data/raw/ETH-USDT_1m_1761634572.csv
-  end_date: '2025-10-29'
   lookback_window: 512
   max_context: 512
   predict_window: 48
-  start_date: '2025-07-31'
   test_ratio: 0.0
   train_ratio: 0.9
-  use_date_filter: true
+  use_date_filter: false
   val_ratio: 0.1
 device:
   device_id: 0
@@ -34,8 +32,8 @@ training:
   adam_beta1: 0.9
   adam_beta2: 0.95
   adam_weight_decay: 0.1
-  basemodel_epochs: 5
-  batch_size: 32
+  basemodel_epochs: 10
+  batch_size: 8
   log_interval: 50
   num_workers: 6
   predictor_learning_rate: 5.0e-06
